@@ -1,8 +1,8 @@
 import Ionicons from "@react-native-vector-icons/ionicons";
-import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
 import * as ImagePicker from "expo-image-picker";
-import { useFocusEffect, useRouter } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useVideoPlayer, VideoView } from "expo-video";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, FlatList, Platform, Pressable, Share, Text, View } from "react-native";
@@ -12,6 +12,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { api, Post, upload } from "@/src/api";
 import { Avatar } from "@/src/components/avatar";
+import { ReelCreateSheet } from "@/src/components/reel-create-sheet";
 import { useToast } from "@/src/components/toast";
 import { usesNativeTabs } from "@/src/navigation";
 
@@ -153,6 +154,10 @@ export default function Reels() {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [muted, setMuted] = useState(Platform.OS === "web");
   const [uploading, setUploading] = useState(false);
+  const [sheet, setSheet] = useState(false);
+  const { start, t } = useLocalSearchParams<{ start?: string; t?: string }>();
+  const listRef = useRef<FlatList<Post>>(null);
+  const startQ = useQuery({ queryKey: ["post", start], queryFn: () => api<Post>(`/posts/${start}`), enabled: !!start });
   const bottomChrome = usesNativeTabs ? insets.bottom : 0;
 
   const q = useInfiniteQuery({
@@ -163,8 +168,17 @@ export default function Reels() {
   });
   const reels = useMemo(() => {
     const seen = new Set<string>();
-    return (q.data?.pages.flatMap((p) => p.reels) ?? []).filter((r) => !seen.has(r.id) && !!seen.add(r.id));
-  }, [q.data]);
+    // A reel opened from Jelajah (?start=id) plays first.
+    const first = startQ.data?.video ? [startQ.data] : [];
+    return [...first, ...(q.data?.pages.flatMap((p) => p.reels) ?? [])].filter((r) => !seen.has(r.id) && !!seen.add(r.id));
+  }, [q.data, startQ.data]);
+
+  useEffect(() => {
+    if (start && startQ.data?.video) {
+      setActiveId(start);
+      listRef.current?.scrollToOffset({ offset: 0, animated: false });
+    }
+  }, [start, t, startQ.data]);
 
   const onViewable = useRef(({ viewableItems }: { viewableItems: { item: unknown; isViewable: boolean }[] }) => {
     const first = viewableItems.find((v) => v.isViewable);
@@ -172,22 +186,22 @@ export default function Reels() {
   }).current;
 
   useEffect(() => {
-    if (!activeId && reels.length) setActiveId(reels[0].id);
-  }, [reels, activeId]);
+    if (!activeId && reels.length && !(start && startQ.isLoading)) setActiveId(reels[0].id);
+  }, [reels, activeId, start, startQ.isLoading]);
 
   const toggleMute = useCallback(() => setMuted((m) => !m), []);
 
-  const uploadReel = async () => {
-    const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["videos"], videoMaxDuration: 90, quality: 1 });
-    if (res.canceled || !res.assets[0]) return;
-    const a = res.assets[0];
+  const uploadReel = () => setSheet(true);
+
+  const uploadAsset = async (a: ImagePicker.ImagePickerAsset) => {
     setUploading(true);
     toast("Mengunggah reel...", "info");
     try {
-      await upload("/posts", { text: "", privacy: "0" }, { video: { uri: a.uri, name: a.fileName || "reel.mp4", mimeType: a.mimeType || "video/mp4" } });
+      await upload("/posts", { text: "", privacy: "0" }, { video: { uri: a.uri, name: a.fileName || (a.mimeType === "video/quicktime" || a.uri.toLowerCase().endsWith(".mov") ? "reel.mov" : "reel.mp4"), mimeType: a.mimeType || (a.uri.toLowerCase().endsWith(".mov") ? "video/quicktime" : "video/mp4") } });
       toast("Reel dibagikan", "success");
       qc.invalidateQueries({ queryKey: ["reels"] });
       qc.invalidateQueries({ queryKey: ["feed"] });
+      qc.invalidateQueries({ queryKey: ["popular-reels"] });
     } catch (e: any) {
       toast(e.message, "error");
     } finally {
@@ -219,6 +233,7 @@ export default function Reels() {
         </View>
       ) : (
         <FlatList
+          ref={listRef}
           testID="reels-list"
           data={reels}
           keyExtractor={(p) => p.id}
@@ -249,6 +264,7 @@ export default function Reels() {
           {uploading ? <ActivityIndicator color={WHITE} /> : <Ionicons name="camera-outline" size={28} color={WHITE} />}
         </Pressable>
       </View>
+      <ReelCreateSheet visible={sheet} onClose={() => setSheet(false)} onPicked={uploadAsset} />
     </View>
   );
 }

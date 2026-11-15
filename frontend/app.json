@@ -11,7 +11,9 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.emergent.appbuild.p86d3m",
       "infoPlist": {
-        "NSPhotoLibraryUsageDescription": "Bagikan foto dari galeri ke postingan Anda"
+        "NSPhotoLibraryUsageDescription": "Bagikan foto dari galeri ke postingan Anda",
+        "NSCameraUsageDescription": "Rekam reel dan foto langsung dari kamera",
+        "NSMicrophoneUsageDescription": "Rekam suara untuk video reel Anda"
       }
     },
     "android": {
@@ -19,7 +21,11 @@
         "foregroundImage": "./assets/images/adaptive-icon.png",
         "backgroundColor": "#1C1C1C"
       },
-      "package": "com.emergent.appbuild.p86d3m"
+      "package": "com.emergent.appbuild.p86d3m",
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO"
+      ]
     },
     "web": {
       "bundler": "metro",
@@ -46,7 +52,9 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Bagikan foto dari galeri ke postingan Anda"
+          "photosPermission": "Bagikan foto dari galeri ke postingan Anda",
+          "cameraPermission": "Rekam reel dan foto langsung dari kamera",
+          "microphonePermission": "Rekam suara untuk video reel Anda"
         }
       ],
       "expo-video"

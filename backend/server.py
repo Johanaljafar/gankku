@@ -314,6 +314,35 @@ async def reels(after_post_id: Optional[str] = None, authorization: Optional[str
     return {"reels": [r for r in items if r["video"]], "next": last_id if len(raw) >= 10 else None}
 
 
+POPULAR_CACHE: dict = {}  # token -> (timestamp, reels); ranking refreshes every 2 minutes
+
+
+@api_router.get("/reels/popular")
+async def popular_reels(authorization: Optional[str] = Header(None)):
+    token = token_from(authorization)
+    now = datetime.now(timezone.utc).timestamp()
+    cached = POPULAR_CACHE.get(token)
+    if cached and now - cached[0] < 120:
+        return {"reels": cached[1]}
+    found: dict = {}
+    after = None
+    for _ in range(3):  # scan up to the 30 newest public videos
+        data = await wo("posts", {"type": "get_random_videos", "limit": 10, "after_post_id": after}, token)
+        raw = [p for p in data.get("data") or [] if isinstance(p, dict)]
+        for p in raw:
+            r = norm_post(p)
+            if r["video"]:
+                found[r["id"]] = r
+        if len(raw) < 10:
+            break
+        after = str(raw[-1].get("post_id") or raw[-1].get("id"))
+    ranked = sorted(found.values(), key=lambda r: (r["reactions_count"], r["comments_count"], r["time"]), reverse=True)
+    POPULAR_CACHE[token] = (now, ranked[:10])
+    if len(POPULAR_CACHE) > 500:
+        POPULAR_CACHE.clear()
+    return {"reels": ranked[:10]}
+
+
 @api_router.get("/posts/{post_id}")
 async def get_post(post_id: str, authorization: Optional[str] = Header(None)):
     token = token_from(authorization)

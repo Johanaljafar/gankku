@@ -1,10 +1,11 @@
 import Ionicons from "@react-native-vector-icons/ionicons";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { api, Post } from "@/src/api";
+import { PopularReels } from "@/src/components/popular-reels";
 import { GRID_GAP, PostTile, useTileSize } from "@/src/components/post-grid";
 import { EmptyState, ErrorState, LoadingState } from "@/src/components/state-views";
 import { usesNativeTabs } from "@/src/navigation";
@@ -16,6 +17,7 @@ export default function Explore() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const size = useTileSize();
+  const qc = useQueryClient();
   const bottomChrome = usesNativeTabs ? insets.bottom : 0;
 
   const q = useInfiniteQuery({
@@ -52,7 +54,8 @@ export default function Explore() {
           columnWrapperStyle={{ gap: GRID_GAP }}
           contentContainerStyle={{ gap: GRID_GAP, paddingBottom: bottomChrome + 24 }}
           renderItem={({ item }) => <PostTile post={item} size={size} />}
-          refreshControl={<RefreshControl refreshing={q.isRefetching && !q.isFetchingNextPage} onRefresh={() => { q.refetch(); }} tintColor={colors.onSurface} />}
+          ListHeaderComponent={<PopularReels />}
+          refreshControl={<RefreshControl refreshing={q.isRefetching && !q.isFetchingNextPage} onRefresh={() => { q.refetch(); qc.invalidateQueries({ queryKey: ["popular-reels"] }); }} tintColor={colors.onSurface} />}
           onEndReached={() => q.hasNextPage && !q.isFetchingNextPage && q.fetchNextPage()}
           onEndReachedThreshold={0.5}
           ListEmptyComponent={<EmptyState testID="explore-empty" icon="images-outline" title="Belum ada konten" subtitle="Ikuti teman untuk melihat foto mereka di sini." />}

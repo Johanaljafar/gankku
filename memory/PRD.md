@@ -31,6 +31,9 @@
 - (2026-11) Reels tab: vertical paging video feed with autoplay, tap to pause, double-tap like, mute, upload a reel (video post via postFile). Notifications moved to /activity (heart icon in the feed header).
 - (2026-11) Story reply: reply bar, heart and quick emoji reactions; the message is sent to chat with story_id and shown in chat with the story thumbnail.
 
+- (2026-11) Record reel: a sheet with 15/30/60s camera recording (camera permission flow: explain, request, blocked with an Open Settings button) or a gallery pick (max 60s).
+- (2026-11) Reels Terpopuler: a strip at the top of Jelajah ranked by likes (GET /api/reels/popular, cached for 2 minutes); tapping a card plays that reel first in the Reels tab.
+
 ## Backlog
 - P1: Reels / video playback in the feed, comment replies and likes, story replies, sending images in chat
 - P2: Create a group or page, privacy settings, blocking, Google login, push notifications (only if the user asks)

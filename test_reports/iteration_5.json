@@ -1,0 +1,42 @@
+{
+  "summary": "Iteration 5: tested Record Reel (create sheet) and Reels Terpopuler (Jelajah strip + GET /api/reels/popular) on the REAL live site. Backend: 6/6 pytest passed. /api/reels/popular returns 401 without a token and only video posts, sorted by reactions_count desc (max 10). Liking reel 15 raised its count by 1 and is_reacted=true. It was then unliked and verified back to 0 / false. Frontend: the strip shows reel 15 with #1, the heart count and the author. Tapping the card opens /reels?start=15 with reel 15 first and playing, even when a mocked /api/reels list puts it last. 'Lihat semua' opens Reels. The strip is hidden when the response is empty (mocked). The upload button and the empty-state upload (mocked empty) both open the sheet. The 15/30/60 chips switch the selected style and the label 'Rekam N detik'. Record on web shows the 'only on phone' error. Gallery opens the file chooser. Tapping inside the sheet keeps it open, the backdrop closes it, and reopening clears the error. Permission explain/blocked logic was reviewed in code. app.json permission strings are present. One functional bug found: tapping the same popular reel again after scrolling away in Reels does not jump back to it. No deprecated packages (expo-av/barcode-scanner/background-fetch) detected; no SafeAreaView-from-react-native issues detected.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/reels/popular", "issue": "Ranks only the 30 most recent get_random_videos results (3 sequential WoWonder calls per request, no caching), so older viral reels are never ranked. Acceptable for MVP. Consider caching for 1-5 minutes."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Reels ?start deep-link (reels.tsx:176-181)", "issue": "Steps: tap popular-reel-15, scroll down to the next reel, go to Jelajah, tap popular-reel-15 again. Result: the URL is /reels?start=15 but the list stays on the other reel, which keeps playing. Root cause: the effect depends on [start, startQ.data], and both are unchanged on a repeat tap, so setActiveId and scrollToOffset never run. Fix: add a nonce param (e.g. params {start: id, t: Date.now()}) and use it in the effect deps, or scroll in useFocusEffect when start is set.", "testID": "popular-reel-<id>", "priority": "MEDIUM"},
+      {"component": "Reels start race", "issue": "Before GET /posts/{start} resolves, activeId falls back to reels[0], so that reel briefly starts playing and is then paused. Web logged 'play() request was interrupted by a call to pause()'. Suggest not setting the fallback activeId while start is set and startQ.isLoading.", "testID": "reels-list", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "ReelCreateSheet", "issues": ["Duration chips reel-duration-15/30/60 are 40px tall, below the 44px touch target (styles.chip height 40)."]},
+      {"screen": "Jelajah PopularReels", "issues": ["Reel 15 has no video_thumb, so the card shows a black box with a play icon. Acceptable fallback, but WoWonder thumbnails would look better.", "The author Avatar on the card rendered as a blank light circle in the screenshot, while the same avatar loads on the Reels screen. Possibly load timing; please verify."]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_gankku_iter5.py", "/app/test_reports/pytest/pytest_iter5.xml"],
+  "action_items": [
+    "Fix the repeat tap on the same popular reel not re-focusing it in the Reels tab (add a nonce param or a focus-based scroll in reels.tsx).",
+    "Optional: avoid playing reels[0] while the ?start post is loading.",
+    "Optional: raise the duration chip height to 44.",
+    "Optional (code review): on iOS, camera recordings are .mov (video/quicktime) but are uploaded with the fallback name 'reel.mp4'. Derive the extension from mimeType or the uri so WoWonder stores and serves them correctly.",
+    "Optional (code review): when camPerm is still null (the hook has not loaded yet), record() skips the explain step and goes straight to requestCam. Treat null like 'undetermined'."
+  ],
+  "critical_code_review_comments": [
+    "reel-create-sheet.tsx: the permission flow is correct. Undetermined shows the explain step, then Lanjutkan requests permission. Denied with canAskAgain returns to explain; denied without canAskAgain goes to blocked, which offers Linking.openSettings and the gallery. The explain screen mentions the microphone, but only camera permission is requested; the system camera asks for the mic itself (documented in a comment). This is acceptable.",
+    "There is no minimum recording length (15s is a maximum, not a minimum). videoMaxDuration is a cap, and gallery videos are only checked against the 60s max. This is fine if the 15-60s spec means the selectable caps.",
+    "On the blocked step, permissions are not re-checked after the user returns from Settings. It still works, because closing and reopening the sheet resets the step and requestCam returns granted.",
+    "Taps on the sheet's bottom padding area (Animated.View outside the inner Pressable) bubble to the backdrop and close the sheet. Minor."
+  ],
+  "updated_files": ["/app/backend/tests/test_gankku_iter5.py"],
+  "success_rate": {"backend": "100% (6/6)", "frontend": "~92% (all requested flows work; 1 repeat-tap deep-link bug)"},
+  "seed_data_creation": "None. Reel 15 was liked and unliked (restored to 0 likes, is_reacted=false). The empty and reordered reel lists were mocked via page.route only.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Login gankku_tester/Tester#2026 (user 3). Env var is EXPO_PUBLIC_BACKEND_URL. Reel post 15 (owned by the main agent, 0 likes, no thumbnail) is currently the only reel; reel 13 from iteration 4 no longer appears. To test ordering or empty states without writes, intercept **/api/reels** with page.route. Native camera and permission flows cannot run on web.",
+  "rca_of_issue": "Repeat-tap deep link: in reels.tsx the useEffect that sets activeId and scrolls to offset 0 depends only on [start, startQ.data]. When the same reel is tapped again, the params and query data are identical, so the effect does not re-run and the list keeps its scroll position. Reproduced with Playwright: after the second tap, reel-90001 was at top=0 and playing, and reel-15 was at -780."
+}
