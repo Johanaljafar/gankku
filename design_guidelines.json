@@ -1,0 +1,186 @@
+{
+  "app_name": "Gankku",
+  "personality": "1 iOS-Native Clean",
+  "personality_one_liner": "A clean, highly readable iOS-native interface where user content shines through soft sand, stone grey, and calming sage accents.",
+  "color": {
+    "surface": "#FFFFFF",
+    "onSurface": "#1C1C1E",
+    "surfaceSecondary": "#F2F2F7",
+    "onSurfaceSecondary": "#1C1C1E",
+    "surfaceTertiary": "#E5E5EA",
+    "onSurfaceTertiary": "#1C1C1E",
+    "surfaceInverse": "#1C1C1E",
+    "onSurfaceInverse": "#FFFFFF",
+    "brand": "#5B8266",
+    "brandPrimary": "#5B8266",
+    "onBrandPrimary": "#FFFFFF",
+    "brandSecondary": "#85A38D",
+    "onBrandSecondary": "#FFFFFF",
+    "brandTertiary": "#E9F0EB",
+    "onBrandTertiary": "#2C4633",
+    "success": "#34C759",
+    "onSuccess": "#FFFFFF",
+    "warning": "#FF9F0A",
+    "onWarning": "#FFFFFF",
+    "error": "#FF3B30",
+    "onError": "#FFFFFF",
+    "info": "#8E8E93",
+    "onInfo": "#FFFFFF",
+    "border": "#E5E5EA",
+    "borderStrong": "#C7C7CC",
+    "divider": "#E5E5EA",
+    "muted": "#8E8E93",
+    "onBrand": "#FFFFFF"
+  },
+  "typography": {
+    "displayFontFamily": "Geist",
+    "textFontFamily": "Geist",
+    "scale": {
+      "sm": 12,
+      "base": 14,
+      "lg": 16,
+      "xl": 20,
+      "2xl": 24
+    }
+  },
+  "spacing": {
+    "rule": "Generous padding around content. Avoid dense dashboard layouts. Comfortable vertical rhythms.",
+    "xs": 4,
+    "sm": 8,
+    "md": 12,
+    "lg": 16,
+    "xl": 24,
+    "2xl": 32,
+    "3xl": 48
+  },
+  "radius_tokens": {
+    "sm": 6,
+    "md": 12,
+    "lg": 20,
+    "pill": 999
+  },
+  "shadow_tier": 1,
+  "navigation": "bottom_tabs",
+  "icon_set": "Ionicons",
+  "glassmorphism": {
+    "enabled": true,
+    "do's": [
+      "Floating action buttons (Create Post) with expo-blur over brandTertiary tint",
+      "Sticky headers over scrolling content",
+      "Bottom tab bar",
+      "Modals/bottom sheets entry/exit"
+    ],
+    "dont's": [
+      "Every button",
+      "List rows",
+      "Form inputs",
+      "Body content"
+    ]
+  },
+  "platform_libraries": {
+    "glass": {
+      "ios": "expo-glass-effect",
+      "android": "expo-blur",
+      "low_end_android_fallback": "solid surfaceSecondary"
+    },
+    "image": "expo-image",
+    "blur": "expo-blur",
+    "bottom_sheet": "@gorhom/bottom-sheet",
+    "animation": "react-native-reanimated",
+    "gesture": "react-native-gesture-handler"
+  },
+  "screens": [
+    {
+      "name": "Auth (Login / Register)",
+      "purpose": "Secure entry point for Gankku users.",
+      "states": {
+        "loading": "Spinner centered.",
+        "empty": "N/A",
+        "error": "Readable message toast + retry."
+      },
+      "layout": "Centered clean inputs with safe area margins. Primary CTA (Masuk/Daftar) at thumb zone. Language: Indonesian."
+    },
+    {
+      "name": "Beranda (Home / Social Feed)",
+      "purpose": "The main social feed displaying friends' posts and moments.",
+      "states": {
+        "loading": "Skeleton of feed cards.",
+        "empty": "Illustration with 'Belum ada post. Mulai berteman!' and a CTA to refresh/explore.",
+        "error": "Error loading feed + retry button."
+      },
+      "layout": "Top nav with Gankku text. List of post cards. Each card: avatar, name, time, text content, optional photo (with gradient scrim if text overlays), and reaction/comment action rows. Floating Action Button (FAB) for 'Buat Post' at the bottom right, slightly above the bottom tab bar. Safe-area accounted."
+    },
+    {
+      "name": "Detail Post",
+      "purpose": "View a single post in detail along with its comment thread.",
+      "states": {
+        "loading": "Spinner.",
+        "empty": "Post loaded, 'Belum ada komentar' illustration.",
+        "error": "Error loading post details + retry."
+      },
+      "layout": "Full post content at the top. List of comments below. Sticky comment input area at the bottom attached to the keyboard (KeyboardAvoidingView) using glassmorphism effect."
+    },
+    {
+      "name": "Buat Post (Create Post)",
+      "purpose": "Allow users to share text and photos.",
+      "states": {
+        "loading": "Posting indicator overlay.",
+        "empty": "N/A",
+        "error": "Error posting toast + retry."
+      },
+      "layout": "Full screen modal or sheet. Cancel button left, 'Kirim' right. Large text input area. Toolbar at bottom above keyboard for photo attachment."
+    },
+    {
+      "name": "Notifikasi",
+      "purpose": "List recent interactions like mentions, comments, and follows.",
+      "states": {
+        "loading": "Skeleton rows.",
+        "empty": "Empty box minimal illustration, 'Belum ada notifikasi'.",
+        "error": "Failed to load notifications + retry."
+      },
+      "layout": "Standard iOS list. Avatar left, text summary ('X menyukai post Anda') right, timestamp right aligned. Unread state with subtle brandTertiary background tint."
+    },
+    {
+      "name": "Profil",
+      "purpose": "User identity, follower counts, and their post history.",
+      "states": {
+        "loading": "Spinner.",
+        "empty": "Profile loaded but no posts yet.",
+        "error": "Failed to load profile + retry."
+      },
+      "layout": "Header (< 200pt): Avatar, display name, handle/bio, followed by Follow/Edit Profile button. Stats strip (Posts, Followers, Following). Segmented control (User Posts) leading into an infinite scroll list of posts."
+    }
+  ],
+  "images": {
+    "feed_photo_1": {
+      "url": "https://images.unsplash.com/photo-1569617084133-26942bb441f2?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NDk1ODF8MHwxfHNlYXJjaHwyfHxzb2NpYWwlMjBuZXR3b3JrJTIwZ3JvdXAlMjBmcmllbmRzJTIwcGhvdG98ZW58MHx8fHwxNzk0NzE2OTU4fDA&ixlib=rb-4.1.0&q=85",
+      "alt": "Group of friends together"
+    },
+    "feed_photo_2": {
+      "url": "https://images.unsplash.com/photo-1529156069898-49953e39b3ac?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NDk1ODF8MHwxfHNlYXJjaHwxfHxzb2NpYWwlMjBuZXR3b3JrJTIwZ3JvdXAlMjBmcmllbmRzJTIwcGhvdG98ZW58MHx8fHwxNzk0NzE2OTU4fDA&ixlib=rb-4.1.0&q=85",
+      "alt": "People holding shoulders sitting"
+    },
+    "mock_avatar_1": {
+      "url": "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NDk1Nzl8MHwxfHNlYXJjaHwxfHxwb3J0cmFpdCUyMGhlYWRzaG90JTIwb2YlMjB5b3VuZyUyMHBlcnNvbiUyMGZyaWVuZGx5fGVufDB8fHx8MTc5NDcxNjk5OHww&ixlib=rb-4.1.0&q=85",
+      "alt": "Friendly young person portrait"
+    },
+    "mock_avatar_2": {
+      "url": "https://images.unsplash.com/photo-1611695434398-4f4b330623e6?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NDk1Nzl8MHwxfHNlYXJjaHwyfHxwb3J0cmFpdCUyMGhlYWRzaG90JTIwb2YlMjB5b3VuZyUyMHBlcnNvbiUyMGZyaWVuZGx5fGVufDB8fHx8MTc5NDcxNjk5OHww&ixlib=rb-4.1.0&q=85",
+      "alt": "Smiling young man portrait"
+    },
+    "empty_state_illustration": {
+      "url": "https://images.pexels.com/photos/8066709/pexels-photo-8066709.png?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+      "alt": "Minimal empty box packaging for empty states"
+    }
+  },
+  "instructions_to_main_agent": [
+    "Strictly follow the color tokens provided. The primary color is a calm sage green (#5B8266). Ensure to completely ban indigo, purple, or any blue hues from the app.",
+    "Implement iOS-Native Clean aesthetics with generous spacing and breathable list rows instead of dense cards or heavy shadows.",
+    "Use 'Ionicons' for all icons in an outlined style for inactive tabs and filled for the active tab.",
+    "Ensure the 'Buat Post' (Create Post) action is highly accessible on the Beranda screen, preferably as a Floating Action Button with expo-blur over the brandTertiary background.",
+    "For the Profile screen, follow standard iOS layout guidelines: keep the header under 200pt, include a key stats row (Posts, Followers, Following), and a primary action button like 'Edit Profil' or 'Ikuti'.",
+    "Localize all static text to Indonesian (Beranda, Notifikasi, Profil, Masuk, Daftar, Buat Post, Kirim, etc.).",
+    "Whenever displaying a photo post or cover image where text overlays it, apply a vertical linear-gradient scrim (transparent to surfaceInverse) to ensure text contrast.",
+    "Implement haptics for core interactions like Liking a post, submitting a new post, and tab switching."
+  ]
+}

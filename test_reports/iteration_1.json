@@ -1,0 +1,44 @@
+{
+  "summary": "Tested the backend proxy against the live gankku.sbs site with pytest: 25/25 pass. Covered login, wrong password, register validation (password mismatch, duplicate username, 422), 401 for missing or invalid token, feed and pagination, get post and 404-style errors, create, react toggle (like and unlike with reaction:null), comments CRUD, users and user posts, follow toggle, notifications, and logout invalidating the token. Tested the frontend in Playwright at 375x667: the full flow works (login errors, login to feed, like toggle, post detail with comments, the Buat Post FAB creating a post that shows in the feed, adding a comment, opening another user's profile from the post author, follow then unfollow, the Notifikasi tab, Profil tab stats, logout to login with the session cleared after reload, and register validation errors). No critical bugs. Only minor polish issues remain. All test data was cleaned up: test posts 4 and 5 deleted, follow state for user 2 restored, the like on post 3 restored.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/posts/{id}", "issue": "Returns 400 'Post not found' for a missing post. 404 is expected."},
+      {"endpoint": "POST /api/posts/{id}/react", "issue": "No validation: reacting to post 'abc' returns 200 {action:'reaction Added'}. WoWonder accepts any id."},
+      {"endpoint": "all (logging)", "issue": "httpx INFO logs print the full WoWonder URL including the ?access_token=... query string, so user tokens leak into /var/log/supervisor/backend.*.log. Set logging.getLogger('httpx').setLevel(logging.WARNING)."},
+      {"endpoint": "wo() helper", "issue": "The 401 mapping depends on matching the English error text ('access_token' / 'not logged'). This is fragile. Error texts from WoWonder are English ('Password is incorrect', 'Username is already taken', 'reacted to your post') inside the Indonesian UI."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "post/[id].tsx header PostCard", "issue": "After adding a comment, the comment count on the post card in the detail screen stays at 0. Only commentsQ is refetched; the ['post', id] query is not invalidated. The feed count updates correctly.", "testID": "post-comment-button-{id}", "priority": "LOW"},
+      {"component": "profile-view follow", "issue": "The followers stat went 1 -> 2 on follow but stayed at 2 after unfollow. WoWonder user details (post_count/followers_count) are cached server-side, so the stats are stale. Apply an optimistic +/-1 locally.", "testID": "stat-followers", "priority": "LOW"},
+      {"component": "PostCard", "issue": "liked/count are kept in useState that is initialised once from props. When the post is refetched (pull-to-refresh, another screen) the card does not resync with the new is_reacted/reactions_count.", "testID": "post-like-button-{id}", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Login/Register", "issues": ["The wide logo.jpg is rendered with contentFit=contain in a square 72x72 tile, so it looks tiny and the tile is blank while loading."]},
+      {"screen": "Notifikasi", "issues": ["Notification text comes from WoWonder in English ('reacted to your post'). Map the notification type to Indonesian strings."]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_gankku_api.py", "/app/test_reports/pytest/pytest_results.xml"],
+  "action_items": [
+    "Invalidate or refetch ['post', id] after a comment is added in post/[id].tsx",
+    "Optimistically adjust followers_count on follow/unfollow (WoWonder cache is stale)",
+    "Sync PostCard liked/count state when the post prop changes",
+    "Silence httpx INFO logging so access tokens are not written to logs",
+    "Map WoWonder English error and notification texts to Indonesian (optional)",
+    "Return 404 for a missing post (optional)"
+  ],
+  "critical_code_review_comments": [
+    "Unlike sends reaction:null, and wo() drops None, so it relies on WoWonder toggle semantics. It works (verified), but a stale is_reacted can invert the state.",
+    "No deprecated Expo packages (expo-av, expo-barcode-scanner, expo-background-fetch) found. No react-native SafeAreaView imports."
+  ],
+  "updated_files": ["/app/backend/tests/test_gankku_api.py (new)"],
+  "success_rate": {"backend": "100% (25/25)", "frontend": "100% of requested flows working; 3 minor UI issues"},
+  "seed_data_creation": "Created and then deleted posts 4 (pytest) and 5 (UI), each with one '[test]' comment. Follow on user 2 toggled twice and restored. Like on post 3 toggled twice and restored. Note: post 3 now shows 2 reactions because user 1 'Gankku' reacted during the test window (not caused by tests).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Live production WoWonder site. Run: EXPO_PUBLIC_BACKEND_URL=<frontend/.env value> pytest /app/backend/tests/test_gankku_api.py. It creates 1 post and deletes it in teardown. The frontend env key is EXPO_PUBLIC_BACKEND_URL (not EXPO_BACKEND_URL). In Playwright, the feed stays mounted under pushed screens, so a post-card-* count includes the feed's cards."
+}
