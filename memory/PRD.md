@@ -46,3 +46,8 @@
 - Acara (Events): list with filters (Jelajahi/Akan hadir/Tertarik/Diundang/Acara saya/Sudah lewat), detail (Hadir/Tertarik toggles, attendees, share, owner delete), create form with cover. Backend /api/events*.
 - Penggalangan dana (Funding): list (Semua/Milik saya), detail with progress & recent donations, create with photo + target, owner delete. Donation payment opens website show_fund page (WoWonder API "pay" type credits without charging, so intentionally not used). Backend /api/funding*.
 - Entry: Profile menu → Acara / Penggalangan dana. Amounts shown as Rupiah (assumption).
+
+## Iteration 10 — Legal links & Google login (DONE, Google pending owner setup)
+- Privacy Policy / Terms links (gankku.sbs/terms/*) on login, register and profile menu.
+- "Lanjutkan dengan Google" on login: expo-auth-session Google id_token -> POST /api/auth/google (verified with google-auth, aud in GOOGLE_CLIENT_IDS) -> WoWonder social-login. Client secret NOT needed.
+- Owner must add preview + production origins as Authorized JavaScript origins / redirect URIs on the Web client. Native needs EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID / IOS client IDs (and add them to backend GOOGLE_CLIENT_IDS).

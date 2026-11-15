@@ -1,3 +1,4 @@
+import { openLegal, PRIVACY_URL, TERMS_URL } from "@/src/components/legal-links";
 import Ionicons from "@react-native-vector-icons/ionicons";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { LinearGradient } from "expo-linear-gradient";
@@ -244,6 +245,8 @@ export function ProfileView({ userId, isMe, topInset, bottomPad, onBack, onLogou
             <MenuRow icon="paper-plane-outline" label="Pesan" testID="menu-chats" onPress={() => { setMenu(false); router.push("/chats"); }} />
             <MenuRow icon="checkmark-circle-outline" label={user?.verified ? "Akun terverifikasi" : "Verifikasi akun"} testID="menu-verification" onPress={() => { setMenu(false); router.push("/verification"); }} />
             <MenuRow icon="bookmark-outline" label="Tersimpan" testID="menu-saved" onPress={() => { setMenu(false); setTab("saved"); }} />
+            <MenuRow icon="shield-checkmark-outline" label="Kebijakan Privasi" testID="menu-privacy" onPress={() => { setMenu(false); openLegal(PRIVACY_URL); }} />
+            <MenuRow icon="document-text-outline" label="Ketentuan Layanan" testID="menu-terms" onPress={() => { setMenu(false); openLegal(TERMS_URL); }} />
             {onLogout && <MenuRow icon="log-out-outline" label="Keluar" testID="logout-button" danger onPress={() => { setMenu(false); onLogout(); }} />}
           </Animated.View>
         </Pressable>

@@ -1,0 +1,25 @@
+{
+  "summary": "Iteration 10: Google login + Privacy/Terms links. Backend: 7/7 pytest pass (POST /api/auth/google garbage/fake-JWT/empty token -> 401 'Login Google tidak valid, coba lagi'; missing body / empty JSON -> 422; /api/auth/login 200 with user_id 3, wrong pwd >=400). Frontend (375x667): Login page shows Masuk button -> 'atau' divider -> login-google-button (order verified), legal-notice with legal-terms-link (opens https://gankku.sbs/terms/terms) and legal-privacy-link (opens https://gankku.sbs/terms/privacy-policy); both URLs return 200. Google button opens accounts.google.com popup (redirect_uri_mismatch, expected per request); closing popup resets the spinner, no error shown. Register page legal-notice with both links works. Profile menu rows menu-privacy and menu-terms open the correct URLs and close the sheet. Username/password login regression passes. No deprecated Expo packages found (expo-auth-session ~58.0.18, expo-web-browser 58.0.6).",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [{"screen": "Login/Register", "issues": ["Inline legal-terms-link / legal-privacy-link Text links are only ~15px tall (below the 44pt touch target). Acceptable for inline legal text but could add vertical padding/hitSlop-friendly lineHeight."]}],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_gankku_iter10_google_legal.py", "/app/test_reports/pytest/pytest_iter10.xml"],
+  "action_items": [
+    "UNVERIFIED (no real Google id_token available): server.py /auth/google passes the Google ID token as 'access_token' to WoWonder 'social-login' provider=google. Confirm the WoWonder version validates it as id_token (tokeninfo?id_token=) and not as an OAuth access token (userinfo?access_token=); otherwise successful Google sign-in will end in 400 'Gagal masuk dengan Google'. Verify end-to-end once the owner registers the preview origin/redirect URI in Google Cloud Console.",
+    "Optional: enlarge tap area of inline legal links."
+  ],
+  "critical_code_review_comments": [
+    "google_login verifies signature/expiry via verify_oauth2_token(audience=None) then checks aud against GOOGLE_CLIENT_IDS and email_verified - correct.",
+    "GoogleButton gracefully falls back on native when Android/iOS client IDs are empty (shows message) - OK; native Google login will need platform client IDs before release."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "seed_data_creation": "None. No accounts created.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Google OAuth popup currently returns redirect_uri_mismatch (expected until owner registers origin). Full Google sign-in success path untested. Login creds in /app/memory/test_credentials.md. Profile menu button testID profile-menu-button at /profile."
+}

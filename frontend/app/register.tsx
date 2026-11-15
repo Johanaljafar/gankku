@@ -5,6 +5,7 @@ import { Pressable, Text, View } from "react-native";
 import { api } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import { AuthShell, Field, PrimaryButton, useAuthStyles } from "@/src/components/auth-ui";
+import { LegalNotice } from "@/src/components/legal-links";
 
 export default function Register() {
   const styles = useAuthStyles();
@@ -67,6 +68,7 @@ export default function Register() {
           <Text style={styles.link}>Masuk</Text>
         </Link>
       </View>
+      <LegalNotice action="mendaftar" />
     </AuthShell>
   );
 }
