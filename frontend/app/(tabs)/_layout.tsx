@@ -23,9 +23,9 @@ export default function TabsLayout() {
           <NativeTabs.Trigger.Icon sf={{ default: "magnifyingglass", selected: "magnifyingglass" }} />
           <NativeTabs.Trigger.Label>Jelajah</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
-        <NativeTabs.Trigger name="notifications">
-          <NativeTabs.Trigger.Icon sf={{ default: "heart", selected: "heart.fill" }} />
-          <NativeTabs.Trigger.Label>Aktivitas</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger name="reels">
+          <NativeTabs.Trigger.Icon sf={{ default: "play.rectangle", selected: "play.rectangle.fill" }} />
+          <NativeTabs.Trigger.Label>Reels</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
         <NativeTabs.Trigger name="profile">
           <NativeTabs.Trigger.Icon sf={{ default: "person", selected: "person.fill" }} />
@@ -67,13 +67,11 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
-        name="notifications"
+        name="reels"
         options={{
-          title: "Aktivitas",
-          tabBarButtonTestID: "tab-notifications",
-          tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? "heart" : "heart-outline"} size={24} color={color} />
-          ),
+          title: "Reels",
+          tabBarButtonTestID: "tab-reels",
+          tabBarIcon: ({ color, focused }) => <Ionicons name={focused ? "film" : "film-outline"} size={24} color={color} />,
         }}
       />
       <Tabs.Screen

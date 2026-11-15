@@ -156,7 +156,7 @@ def norm_post(p: dict) -> dict:
     for m in p.get("photo_album") or []:
         if isinstance(m, dict) and m.get("image") and m["image"] not in images:
             images.append(m["image"])
-    pf = p.get("postFile_full") or ""
+    pf = p.get("postFile_full") or p.get("postFile") or ""
     if not images and pf and re.search(r"\.(jpe?g|png|gif|webp)(\?|$)", pf, re.I):
         images.append(pf)
     if not images and p.get("postPhoto"):
@@ -303,6 +303,17 @@ async def user_posts(user_id: str, after_post_id: Optional[str] = None, limit: i
     return {"posts": [norm_post(p) for p in data.get("data") or [] if isinstance(p, dict)]}
 
 
+@api_router.get("/reels")
+async def reels(after_post_id: Optional[str] = None, authorization: Optional[str] = Header(None)):
+    token = token_from(authorization)
+    data = await wo("posts", {"type": "get_random_videos", "limit": 10, "after_post_id": after_post_id}, token)
+    raw = [p for p in data.get("data") or [] if isinstance(p, dict)]
+    items = [norm_post(p) for p in raw]
+    last_id = str(raw[-1].get("post_id") or raw[-1].get("id")) if raw else None
+    # Only natively playable files; YouTube/Vimeo embeds are skipped.
+    return {"reels": [r for r in items if r["video"]], "next": last_id if len(raw) >= 10 else None}
+
+
 @api_router.get("/posts/{post_id}")
 async def get_post(post_id: str, authorization: Optional[str] = Header(None)):
     token = token_from(authorization)
@@ -312,13 +323,17 @@ async def get_post(post_id: str, authorization: Optional[str] = Header(None)):
 
 @api_router.post("/posts")
 async def create_post(text: str = Form(""), privacy: str = Form("0"), photo: Optional[UploadFile] = File(None),
+                      video: Optional[UploadFile] = File(None),
                       group_id: Optional[str] = Form(None), page_id: Optional[str] = Form(None),
                       authorization: Optional[str] = Header(None)):
     token = token_from(authorization)
-    if not text.strip() and not photo:
+    if not text.strip() and not photo and not video:
         raise HTTPException(400, "Tulis sesuatu atau tambahkan foto")
     files = None
-    if photo:
+    if video:
+        content = await video.read()
+        files = [("postFile", (video.filename or "reel.mp4", content, video.content_type or "video/mp4"))]
+    elif photo:
         content = await photo.read()
         files = [("postPhotos[]", (photo.filename or "photo.jpg", content, photo.content_type or "image/jpeg"))]
     data = await wo("new_post", {"postText": text, "postPrivacy": privacy, "group_id": group_id or None,
@@ -410,7 +425,9 @@ def decrypt_message(text: Any, time: Any) -> str:
 
 def norm_message(m: dict, me: str) -> dict:
     media = m.get("media") or ""
+    st = m.get("story") if isinstance(m.get("story"), dict) else None
     return {
+        "story": {"id": str(st.get("id") or ""), "thumbnail": st.get("thumbnail") or ""} if st else None,
         "id": str(m.get("id") or ""),
         "text": decrypt_message(m.get("text"), m.get("time")),
         "time": to_int(m.get("time")),
@@ -424,6 +441,7 @@ def norm_message(m: dict, me: str) -> dict:
 class MessageIn(BaseModel):
     text: str
     hash_id: Optional[str] = None
+    story_id: Optional[str] = None
 
 
 @api_router.get("/chats")
@@ -464,7 +482,8 @@ async def send_message(user_id: str, body: MessageIn, x_user_id: Optional[str] =
     if not body.text.strip():
         raise HTTPException(400, "Pesan tidak boleh kosong")
     data = await wo("send-message", {"user_id": user_id, "text": body.text,
-                                     "message_hash_id": body.hash_id or str(int(datetime.now(timezone.utc).timestamp() * 1000))}, token)
+                                     "message_hash_id": body.hash_id or str(int(datetime.now(timezone.utc).timestamp() * 1000)),
+                                     "story_id": body.story_id}, token)
     msgs = data.get("message_data") or []
     return norm_message(msgs[0], x_user_id or "") if msgs and isinstance(msgs[0], dict) else {"ok": True}
 

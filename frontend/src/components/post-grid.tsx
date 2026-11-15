@@ -27,6 +27,10 @@ export function PostTile({ post, size }: { post: Post; size: number }) {
     >
       {thumb ? (
         <Image source={{ uri: thumb }} style={styles.img} contentFit="cover" transition={150} />
+      ) : post.video ? (
+        <View style={styles.videoTile}>
+          <Ionicons name="film-outline" size={28} color={colors.onSurfaceInverse} />
+        </View>
       ) : (
         <View style={styles.textTile}>
           <Text style={styles.text} numberOfLines={5}>{post.text}</Text>
@@ -41,6 +45,7 @@ export function PostTile({ post, size }: { post: Post; size: number }) {
 const useStyles = makeStyles((c) => ({
   tile: { backgroundColor: c.surfaceTertiary, overflow: "hidden" },
   img: { width: "100%", height: "100%" },
+  videoTile: { flex: 1, backgroundColor: c.surfaceInverse, alignItems: "center", justifyContent: "center" },
   textTile: { flex: 1, backgroundColor: c.brandTertiary, padding: 10, justifyContent: "center" },
   text: { fontSize: 13, lineHeight: 18, color: c.onBrandTertiary, fontWeight: "600" },
   badge: { position: "absolute", top: 8, right: 8 },

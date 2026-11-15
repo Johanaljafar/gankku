@@ -2,6 +2,7 @@ import Ionicons from "@react-native-vector-icons/ionicons";
 import { useQueryClient } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
 import { Image } from "expo-image";
+import { useVideoPlayer, VideoView } from "expo-video";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
 import { memo, useEffect, useRef, useState } from "react";
@@ -20,6 +21,14 @@ const VERIFIED_BLUE = "#0095F6"; // verified badge, same in every theme
 const STORY_GRADIENT = ["#FF8A1F", "#F0284A", "#8E2BB8"] as const; // logo gradient, same in every theme
 const WHITE = "#FFFFFF"; // double-tap heart over photos
 const tap = () => Platform.OS !== "web" && Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+
+function DetailVideo({ uri }: { uri: string }) {
+  const player = useVideoPlayer(uri, (p) => {
+    p.loop = true;
+    p.play();
+  });
+  return <VideoView player={player} style={{ width: "100%", aspectRatio: 9 / 16, maxHeight: 640, backgroundColor: "#000000" }} contentFit="contain" nativeControls />;
+}
 
 function PostCardBase({ post, detail = false }: { post: Post; detail?: boolean }) {
   const styles = useStyles();
@@ -130,7 +139,7 @@ function PostCardBase({ post, detail = false }: { post: Post; detail?: boolean }
   const openPost = () => !detail && router.push(`/post/${post.id}`);
   const openUser = () => post.author.id && router.push(`/user/${post.author.id}`);
   const isMine = post.author.id === userId;
-  const hasMedia = post.images.length > 0 || !!post.video_thumb;
+  const hasMedia = post.images.length > 0 || !!post.video_thumb || !!post.video;
   const longText = post.text.length > 120;
 
   return (
@@ -150,7 +159,16 @@ function PostCardBase({ post, detail = false }: { post: Post; detail?: boolean }
         </Pressable>
       </View>
 
-      {hasMedia ? (
+      {post.video && detail ? (
+        <DetailVideo uri={post.video} />
+      ) : post.video && !post.images.length ? (
+        <Pressable onPress={openPost} testID={`post-video-${post.id}`} style={styles.videoBox}>
+          {post.video_thumb ? <Image source={{ uri: post.video_thumb }} style={styles.media} contentFit="cover" /> : null}
+          <View style={styles.videoPlay}>
+            <Ionicons name="play" size={40} color={WHITE} />
+          </View>
+        </Pressable>
+      ) : hasMedia ? (
         <Pressable onPress={onMediaPress} testID={`post-media-${post.id}`} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
           {post.images.length > 1 && width > 0 ? (
             <Animated.ScrollView
@@ -309,6 +327,8 @@ const useStyles = makeStyles((c) => ({
   name: { fontSize: 14, fontWeight: "700", color: c.onSurface, flexShrink: 1 },
   menuBtn: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   media: { width: "100%", aspectRatio: 1, backgroundColor: c.surfaceTertiary },
+  videoBox: { width: "100%", aspectRatio: 1, backgroundColor: "#000000", alignItems: "center", justifyContent: "center" },
+  videoPlay: { position: "absolute", width: 72, height: 72, borderRadius: 36, backgroundColor: "rgba(0,0,0,0.45)", alignItems: "center", justifyContent: "center" },
   playBadge: { position: "absolute", top: 12, right: 12 },
   counter: { position: "absolute", top: 12, right: 12, backgroundColor: "rgba(0,0,0,0.6)", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12 },
   counterText: { color: WHITE, fontSize: 12, fontWeight: "600" },

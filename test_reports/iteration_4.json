@@ -1,0 +1,39 @@
+{
+  "summary": "Tested Video Reels and Story Reply against the live gankku.sbs site. Backend: 8/8 pytest passed. GET /api/reels returns post 13 with a reachable mp4 and returns 401 without a token. The video multipart upload created a post that had a video URL, and the test then deleted it. POST /chats/1/messages with story_id returns story {id, thumbnail} and persists it. Empty text returns 400. Frontend: the tabs are Beranda/Jelajah/Reels/Profil. The heart icon opens /activity; the back button works, including after a deep link. Reels autoplay muted on web. One tap pauses (play icon shows) and a second tap resumes. Double tap likes. The like button toggles, the mute button toggles video.muted, and comment opens /post/13. Leaving the tab pauses the video. The feed shows a black video tile (post-video-13) that opens the detail page, where the video has native controls and plays. Story reply: the reply bar shows 'Balas ke Gankku...', and progress pauses while the input is focused or you type. The send button replaces the heart once there is text. A real send shows the 'Terkirim ke Gankku' toast and the message appears in /chat/1 with 'Anda membalas story' and the thumbnail (message-story-*). The quick toggle (paper plane) with an emoji and the heart reply sent the correct payloads; these sends were intercepted, not real. ONE BUG: on web, tapping a quick-reaction emoji while the reply input is focused sends nothing. No deprecated Expo packages found.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/reels", "issue": "Pagination uses after_post_id on WoWonder get_random_videos, which is random. Later pages can repeat items, which gives duplicate FlatList keys (keyExtractor=p.id). Dedupe by id in the frontend (reels useMemo) or in the backend."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Story quick reactions (app/story/[userId].tsx:220-234)", "issue": "On web, with story-reply-input focused, clicking story-quick-<emoji> sends nothing and no toast appears. RCA: the pointer-down blurs the TextInput, so onBlur={() => !reply && setReplying(false)} unmounts the quick row before the click lands. The panel closes and the story progress resumes. Reproduced with intercepted POST: 0 requests. Through story-quick-toggle (input not focused) the emoji sends fine. Fix: don't collapse on blur (close only through the story-reply-dismiss dim or keyboard hide), or defer the blur collapse with setTimeout, or send on onPressIn.", "testID": "story-quick-reactions", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Reels", "issues": ["The white overlay icons, counts, username and caption have no text shadow or bottom gradient, so they are hard to read on bright video (e.g. the share and mute icons on the test reel). Add textShadow or a LinearGradient scrim."]},
+      {"screen": "Story viewer", "issues": ["The 'Terkirim ke ...' toast covers the story header (name and time) for its duration. Minor."]},
+      {"screen": "Feed", "issues": ["Video posts without video_thumb render as a plain black square with a play icon. This is acceptable, but a poster frame would look better."]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_gankku_iter4.py", "/app/test_reports/pytest/pytest_iter4.xml"],
+  "action_items": [
+    "Fix the story quick-reaction emoji tap while the reply input is focused (onBlur collapses the panel before the press registers on web).",
+    "Dedupe reels by id across pages (get_random_videos pagination can repeat items, giving duplicate keys).",
+    "Optional: add a text shadow or gradient scrim to the Reels overlay for legibility on bright videos."
+  ],
+  "critical_code_review_comments": [
+    "reels.tsx: onViewable takes the first viewable item. With itemVisiblePercentThreshold 60 this is fine, but it was not verified with more than one reel because only 1 reel exists.",
+    "reels.tsx: like() is optimistic with rollback, which is good. Double tap on an already-liked reel is a no-op, which matches Instagram.",
+    "server.py: send_message forwards story_id=None when it is absent. This is fine for the wo() helper if it strips None values (the existing chat send still works)."
+  ],
+  "updated_files": ["/app/backend/tests/test_gankku_iter4.py"],
+  "success_rate": {"backend": "100%", "frontend": "95% (1 web bug: quick emoji while the input is focused)"},
+  "seed_data_creation": "REAL writes on the live site: 2 story replies to user 1 (story 5): '[test] story reply api' (API) and '[test] balas story iter4' (UI). No message-delete endpoint exists, so they remain in /chat/1. One test video post was created and deleted (delete returned 200; the feed no longer shows it). The reel 13 like was toggled off and on and restored (is_reacted=true, count 1). Emoji and heart replies were intercepted in Playwright (not sent).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Login gankku_tester/Tester#2026 (user 3). Reel post 13 belongs to the main agent; leave it. User 1 story id 5. To test story replies without real writes, intercept **/api/chats/1/messages POST with page.route. Video upload: /tmp/reel_video.mp4. The story progress bar is a 3px white div; read its style.width to check pausing.",
+  "rca_of_issue": "Quick-reaction bug: on web, the TextInput onBlur fires on mousedown of the emoji Pressable, setReplying(false) unmounts the quickRow, and the click target disappears. Native RN does not blur a TextInput when you tap a Pressable outside a ScrollView, so this likely affects web only. Still verify on a device."
+}

@@ -169,6 +169,7 @@ export type Message = {
   seen: boolean;
   media: string;
   has_attachment: boolean;
+  story: { id: string; thumbnail: string } | null;
   pending?: boolean;
 };
 

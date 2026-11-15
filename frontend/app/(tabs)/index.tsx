@@ -40,6 +40,9 @@ export default function Feed() {
         <Pressable testID="create-post-button" onPress={() => router.push("/create")} style={styles.iconBtn} hitSlop={4}>
           <Ionicons name="add-circle-outline" size={28} color={colors.onSurface} />
         </Pressable>
+        <Pressable testID="feed-activity-button" onPress={() => router.push("/activity")} style={styles.iconBtn} hitSlop={4}>
+          <Ionicons name="heart-outline" size={26} color={colors.onSurface} />
+        </Pressable>
         <Pressable testID="feed-chats-button" onPress={() => router.push("/chats")} style={styles.iconBtn} hitSlop={4}>
           <Ionicons name="paper-plane-outline" size={25} color={colors.onSurface} />
           {unread > 0 && (

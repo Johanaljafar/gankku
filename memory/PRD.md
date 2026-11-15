@@ -28,6 +28,9 @@
 - **Groups and pages:** lists, detail screens, join or like, post into a group or page.
 - Notifications in Indonesian.
 
+- (2026-11) Reels tab: vertical paging video feed with autoplay, tap to pause, double-tap like, mute, upload a reel (video post via postFile). Notifications moved to /activity (heart icon in the feed header).
+- (2026-11) Story reply: reply bar, heart and quick emoji reactions; the message is sent to chat with story_id and shown in chat with the story thumbnail.
+
 ## Backlog
 - P1: Reels / video playback in the feed, comment replies and likes, story replies, sending images in chat
 - P2: Create a group or page, privacy settings, blocking, Google login, push notifications (only if the user asks)

@@ -37,7 +37,7 @@ export default function ChatRoom() {
   const send = async () => {
     const body = text.trim();
     if (!body) return;
-    const temp: Message = { id: `tmp-${Date.now()}`, text: body, time: Math.floor(Date.now() / 1000), from_me: true, seen: false, media: "", has_attachment: false, pending: true };
+    const temp: Message = { id: `tmp-${Date.now()}`, text: body, time: Math.floor(Date.now() / 1000), from_me: true, seen: false, media: "", has_attachment: false, story: null, pending: true };
     setPending((p) => [...p, temp]);
     setText("");
     try {
@@ -89,6 +89,12 @@ export default function ChatRoom() {
             contentContainerStyle={styles.listContent}
             renderItem={({ item }) => (
               <View style={[styles.msgRow, item.from_me ? styles.right : styles.left]} testID={`message-${item.id}`}>
+                {item.story ? (
+                  <View style={[styles.storyRef, item.from_me && { alignItems: "flex-end" }]} testID={`message-story-${item.id}`}>
+                    <Text style={styles.storyLabel}>{item.from_me ? "Anda membalas story" : "Membalas story Anda"}</Text>
+                    {item.story.thumbnail ? <Image source={{ uri: item.story.thumbnail }} style={styles.storyThumb} contentFit="cover" /> : null}
+                  </View>
+                ) : null}
                 <View style={[styles.bubble, item.from_me ? styles.mine : styles.theirs, item.pending && { opacity: 0.6 }]}>
                   {item.media ? <Image source={{ uri: item.media }} style={styles.media} contentFit="cover" /> : null}
                   {item.text ? <Text style={[styles.msgText, item.from_me && styles.mineText]}>{item.text}</Text> : null}
@@ -141,6 +147,9 @@ const useStyles = makeStyles((c) => ({
   theirs: { backgroundColor: c.surfaceSecondary, borderBottomLeftRadius: 6 },
   msgText: { fontSize: 15, lineHeight: 21, color: c.onSurface },
   mineText: { color: c.onBrandPrimary },
+  storyRef: { marginBottom: 4, gap: 4 },
+  storyLabel: { fontSize: 12, color: c.muted },
+  storyThumb: { width: 96, height: 160, borderRadius: 12, backgroundColor: c.surfaceTertiary },
   media: { width: 200, height: 200, borderRadius: 12, marginBottom: 4 },
   meta: { fontSize: 11, color: c.muted, marginTop: 2, marginHorizontal: 6 },
   inputBar: { flexDirection: "row", alignItems: "flex-end", gap: 8, paddingHorizontal: 12, paddingTop: 8, borderTopWidth: 1, borderTopColor: c.divider, backgroundColor: c.surface },

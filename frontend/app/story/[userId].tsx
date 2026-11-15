@@ -4,7 +4,8 @@ import { Image } from "expo-image";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useVideoPlayer, VideoView } from "expo-video";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import { ActivityIndicator, Keyboard, Pressable, Text, TextInput, View } from "react-native";
+import { KeyboardStickyView } from "react-native-keyboard-controller";
 import Animated, { cancelAnimation, Easing, runOnJS, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -15,6 +16,7 @@ import { useToast } from "@/src/components/toast";
 import { makeStyles } from "@/src/theme";
 import { timeAgo } from "@/src/time";
 
+const QUICK = ["😂", "😮", "😍", "😢", "👏", "🔥", "🎉", "💯"];
 const IMAGE_MS = 5000;
 const VIDEO_MS = 15000;
 const WHITE = "#FFFFFF"; // story viewer is always dark, text stays white
@@ -41,6 +43,10 @@ export default function StoryViewer() {
   const [idx, setIdx] = useState(0);
   const [loaded, setLoaded] = useState(false);
   const [confirm, setConfirm] = useState(false);
+  const [replying, setReplying] = useState(false);
+  const [reply, setReply] = useState("");
+  const [sending, setSending] = useState(false);
+  const holding = confirm || replying || sending;
   const progress = useSharedValue(0);
   const paused = useRef(false);
 
@@ -78,16 +84,34 @@ export default function StoryViewer() {
   }, [story?.id, progress]);
 
   useEffect(() => {
-    if (!story || (story.type === "image" && !loaded) || confirm) return;
+    if (!story || (story.type === "image" && !loaded) || holding) return;
     const total = story.type === "video" ? VIDEO_MS : IMAGE_MS;
     progress.value = withTiming(1, { duration: Math.max(0, (1 - progress.value) * total), easing: Easing.linear }, (done) => {
       if (done) runOnJS(next)();
     });
     return () => cancelAnimation(progress);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [story?.id, loaded, confirm]);
+  }, [story?.id, loaded, holding]);
 
   const bar = useAnimatedStyle(() => ({ width: `${progress.value * 100}%` }));
+
+  const sendReply = async (text: string) => {
+    if (!story || !group || !text.trim()) return;
+    setSending(true);
+    try {
+      await api(`/chats/${group.user.id}/messages`, { method: "POST", body: { text: text.trim(), story_id: story.id } });
+      setReply("");
+      setReplying(false);
+      Keyboard.dismiss();
+      toast(`Terkirim ke ${group.user.name}`, "success");
+      qc.invalidateQueries({ queryKey: ["chats"] });
+      qc.invalidateQueries({ queryKey: ["messages", group.user.id] });
+    } catch (e: any) {
+      toast(e.message, "error");
+    } finally {
+      setSending(false);
+    }
+  };
 
   const remove = async () => {
     if (!story) return;
@@ -188,8 +212,51 @@ export default function StoryViewer() {
         </View>
       )}
 
+      {replying && <Pressable style={styles.dim} onPress={() => { Keyboard.dismiss(); setReplying(false); }} testID="story-reply-dismiss" />}
+
+      {group.user.id !== userId && (
+        <KeyboardStickyView style={styles.replyWrap} offset={{ closed: 0, opened: 0 }}>
+          {replying && (
+            <View style={styles.quickRow} testID="story-quick-reactions">
+              {QUICK.map((e) => (
+                <Pressable key={e} testID={`story-quick-${e}`} onPressIn={() => sendReply(e)} disabled={sending} style={styles.quickBtn}>
+                  <Text style={styles.quickEmoji}>{e}</Text>
+                </Pressable>
+              ))}
+            </View>
+          )}
+          <View style={[styles.replyBar, { paddingBottom: replying ? 10 : insets.bottom + 10 }]}>
+            <TextInput
+              testID="story-reply-input"
+              value={reply}
+              onChangeText={setReply}
+              onFocus={() => setReplying(true)}
+              placeholder={`Balas ke ${group.user.name}...`}
+              placeholderTextColor="rgba(255,255,255,0.75)"
+              style={styles.replyInput}
+              returnKeyType="send"
+              onSubmitEditing={() => sendReply(reply)}
+            />
+            {reply.trim() ? (
+              <Pressable testID="story-reply-send" onPress={() => sendReply(reply)} disabled={sending} style={styles.replySend} hitSlop={6}>
+                {sending ? <ActivityIndicator color={WHITE} /> : <Text style={styles.sendText}>Kirim</Text>}
+              </Pressable>
+            ) : (
+              <>
+                <Pressable testID="story-like-reply" onPress={() => sendReply("❤️")} disabled={sending} style={styles.replyIcon} hitSlop={6}>
+                  <Ionicons name="heart-outline" size={28} color={WHITE} />
+                </Pressable>
+                <Pressable testID="story-quick-toggle" onPress={() => setReplying((r) => !r)} style={styles.replyIcon} hitSlop={6}>
+                  <Ionicons name="paper-plane-outline" size={26} color={WHITE} />
+                </Pressable>
+              </>
+            )}
+          </View>
+        </KeyboardStickyView>
+      )}
+
       {(story.description || group.user.id === userId) && (
-        <View style={[styles.bottom, { paddingBottom: insets.bottom + 16 }]} pointerEvents="none">
+        <View style={[styles.bottom, { bottom: group.user.id !== userId ? insets.bottom + 72 : 0, paddingBottom: group.user.id !== userId ? 8 : insets.bottom + 16 }]} pointerEvents="none">
           {story.description ? <Text style={styles.caption}>{story.description}</Text> : null}
           {group.user.id === userId ? (
             <View style={styles.views}>
@@ -223,6 +290,16 @@ const useStyles = makeStyles(() => ({
   caption: { color: WHITE, fontSize: 16, lineHeight: 22, textAlign: "center" },
   views: { flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "center" },
   white: { color: WHITE, fontSize: 14 },
+  replyWrap: { position: "absolute", left: 0, right: 0, bottom: 0 },
+  replyBar: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingTop: 10 },
+  replyInput: { flex: 1, height: 44, borderRadius: 22, borderWidth: 1, borderColor: "rgba(255,255,255,0.6)", paddingHorizontal: 16, color: WHITE, fontSize: 15 },
+  replyIcon: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  replySend: { height: 44, paddingHorizontal: 12, alignItems: "center", justifyContent: "center" },
+  sendText: { color: WHITE, fontWeight: "700", fontSize: 15 },
+  quickRow: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-around", paddingHorizontal: 16, paddingVertical: 12 },
+  quickBtn: { width: "25%", height: 64, alignItems: "center", justifyContent: "center" },
+  quickEmoji: { fontSize: 36 },
+  dim: { position: "absolute", left: 0, right: 0, top: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.5)" },
   spinner: { position: "absolute", alignSelf: "center", top: "48%" },
   confirmWrap: { position: "absolute", left: 0, right: 0, top: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.55)", alignItems: "center", justifyContent: "center", padding: 32 },
   confirmBox: { backgroundColor: "#262626", borderRadius: 16, padding: 20, alignSelf: "stretch", gap: 16 },
