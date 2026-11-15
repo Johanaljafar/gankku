@@ -1,4 +1,4 @@
-# Iteration 10: Google login endpoint + login regression
+# Iteration 10/11: Google login removed (endpoint must 404) + username/password login regression
 import os
 import pytest
 import requests
@@ -13,30 +13,15 @@ def s():
     return x
 
 
-# Google auth endpoint validation
-class TestGoogleAuth:
-    def test_garbage_token_401(self, s):
+# Google auth endpoint removed in iteration 11
+class TestGoogleAuthRemoved:
+    def test_google_endpoint_404(self, s):
         r = s.post(f"{BASE_URL}/api/auth/google", json={"id_token": "garbage"})
-        assert r.status_code == 401, r.text
-        assert r.json()["detail"] == "Login Google tidak valid, coba lagi"
+        assert r.status_code == 404, r.text
 
-    def test_jwt_shaped_fake_token_401(self, s):
-        fake = "eyJhbGciOiJSUzI1NiIsImtpZCI6ImFiYyJ9.eyJhdWQiOiJ4In0.c2ln"
-        r = s.post(f"{BASE_URL}/api/auth/google", json={"id_token": fake})
-        assert r.status_code == 401, r.text
-        assert r.json()["detail"] == "Login Google tidak valid, coba lagi"
-
-    def test_empty_token_401(self, s):
-        r = s.post(f"{BASE_URL}/api/auth/google", json={"id_token": ""})
-        assert r.status_code == 401, r.text
-
-    def test_missing_body_422(self, s):
+    def test_google_endpoint_404_no_body(self, s):
         r = s.post(f"{BASE_URL}/api/auth/google")
-        assert r.status_code == 422, r.text
-
-    def test_missing_field_422(self, s):
-        r = s.post(f"{BASE_URL}/api/auth/google", json={})
-        assert r.status_code == 422, r.text
+        assert r.status_code == 404, r.text
 
 
 # Regression: username/password login
@@ -51,3 +36,7 @@ class TestLoginRegression:
     def test_login_wrong_password(self, s):
         r = s.post(f"{BASE_URL}/api/auth/login", json={"username": "gankku_tester", "password": "wrong-pass-xyz"})
         assert r.status_code >= 400
+
+    def test_login_empty_payload(self, s):
+        r = s.post(f"{BASE_URL}/api/auth/login", json={})
+        assert r.status_code == 422

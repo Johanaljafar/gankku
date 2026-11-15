@@ -17,8 +17,6 @@ from typing import Any, Optional
 
 import httpx
 from dotenv import load_dotenv
-from google.auth.transport import requests as google_requests
-from google.oauth2 import id_token as google_id_token
 from fastapi import APIRouter, FastAPI, File, Form, Header, HTTPException, Query, UploadFile
 from pydantic import BaseModel
 from starlette.middleware.cors import CORSMiddleware
@@ -272,34 +270,6 @@ async def login(body: LoginIn):
     data = await wo("auth", {"username": body.username, "password": body.password, "device_type": "phone"})
     if not data.get("access_token"):
         raise HTTPException(400, data.get("message") or "Akun memerlukan verifikasi")
-    return {"access_token": data["access_token"], "user_id": str(data.get("user_id"))}
-
-
-class GoogleLoginIn(BaseModel):
-    id_token: str
-
-
-GOOGLE_CLIENT_IDS = [c.strip() for c in os.environ.get("GOOGLE_CLIENT_IDS", "").split(",") if c.strip()]
-
-
-@api_router.post("/auth/google")
-async def google_login(body: GoogleLoginIn):
-    """Verify the Google ID token ourselves (signature, audience, expiry), then let WoWonder find/create the account."""
-    if not GOOGLE_CLIENT_IDS:
-        raise HTTPException(503, "Login Google belum diaktifkan")
-    try:
-        info = await asyncio.to_thread(
-            google_id_token.verify_oauth2_token, body.id_token, google_requests.Request(), None
-        )
-    except ValueError:
-        raise HTTPException(401, "Login Google tidak valid, coba lagi")
-    if info.get("aud") not in GOOGLE_CLIENT_IDS:
-        raise HTTPException(401, "Login Google tidak valid, coba lagi")
-    if not info.get("email_verified"):
-        raise HTTPException(403, "Email Google belum terverifikasi")
-    data = await wo("social-login", {"provider": "google", "access_token": body.id_token, "device_type": "phone"})
-    if not data.get("access_token"):
-        raise HTTPException(400, "Gagal masuk dengan Google")
     return {"access_token": data["access_token"], "user_id": str(data.get("user_id"))}
 
 

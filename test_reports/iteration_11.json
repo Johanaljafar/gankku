@@ -1,0 +1,14 @@
+{
+  "summary": "Verified Google login removal. Backend: POST /api/auth/google -> 404, /api/auth/login 200 (user_id 3), wrong pw >=400, empty payload 422 (5/5). Frontend (390x844): login page has no login-google-button, no 'Lanjutkan dengan Google' text, no 'atau' divider; legal-notice/legal-terms-link/legal-privacy-link present on login and register; login with gankku_tester lands on feed (tabs visible, no page errors); profile menu shows menu-privacy and menu-terms. No leftover google references in frontend/app, frontend/src or backend/server.py; expo-auth-session removed from package.json and node_modules. No deprecated expo packages detected.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": [], "react_native_issues": []},
+  "test_report_links": ["/app/backend/tests/test_gankku_iter10_google_legal.py", "/app/test_reports/pytest/pytest_iter11.xml"],
+  "action_items": [],
+  "critical_code_review_comments": [],
+  "updated_files": ["/app/backend/tests/test_gankku_iter10_google_legal.py (Google tests rewritten to assert 404)"],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "seed_data_creation": "None (live site, no accounts created)",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Google login fully removed in iter 11; /api/auth/google expected 404. Legal links via src/components/legal-links.tsx (LegalNotice on login/register, menu-privacy/menu-terms in profile-view.tsx)."
+}

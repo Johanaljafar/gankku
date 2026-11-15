@@ -49,5 +49,7 @@
 
 ## Iteration 10 — Legal links & Google login (DONE, Google pending owner setup)
 - Privacy Policy / Terms links (gankku.sbs/terms/*) on login, register and profile menu.
-- "Lanjutkan dengan Google" on login: expo-auth-session Google id_token -> POST /api/auth/google (verified with google-auth, aud in GOOGLE_CLIENT_IDS) -> WoWonder social-login. Client secret NOT needed.
+- Google login REMOVED at user request (Iteration 11).
 - Owner must add preview + production origins as Authorized JavaScript origins / redirect URIs on the Web client. Native needs EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID / IOS client IDs (and add them to backend GOOGLE_CLIENT_IDS).
+
+## Iteration 11 — Google login removed at user request (legal links kept)
