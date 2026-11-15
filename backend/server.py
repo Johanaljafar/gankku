@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 import os
 import re
+import time
 from pathlib import Path
 from typing import Any, Optional
 
@@ -48,6 +49,7 @@ ERROR_ID = {
     "already verified": "Akun Anda sudah terverifikasi",
     "already sent": "Permintaan verifikasi sudah dikirim, mohon tunggu",
     "verification request already": "Permintaan verifikasi sudah dikirim, mohon tunggu",
+    "too many login attempts": "Terlalu banyak percobaan masuk. Coba lagi dalam 10 menit",
 }
 
 
@@ -267,10 +269,65 @@ async def root():
 
 @api_router.post("/auth/login")
 async def login(body: LoginIn):
-    data = await wo("auth", {"username": body.username, "password": body.password, "device_type": "phone"})
+    data = await checked_auth(body.username, body.password)
     if not data.get("access_token"):
         raise HTTPException(400, data.get("message") or "Akun memerlukan verifikasi")
     return {"access_token": data["access_token"], "user_id": str(data.get("user_id"))}
+
+
+class DeleteAccountIn(BaseModel):
+    password: str
+
+
+# Every request reaches gankku.sbs from this server's single IP, and the site locks that IP after ~5 failed
+# logins. Cap failures per username here so one person's typos can't lock out every app user.
+FAILED_LOGINS: dict[str, list[float]] = {}
+MAX_FAILS, MAX_GLOBAL_FAILS, FAIL_WINDOW = 3, 4, 600
+
+
+def guard_login(username: str) -> None:
+    now = time.time()
+    for key in list(FAILED_LOGINS):
+        FAILED_LOGINS[key] = [t for t in FAILED_LOGINS[key] if now - t < FAIL_WINDOW]
+        if not FAILED_LOGINS[key]:
+            del FAILED_LOGINS[key]
+    # Stay under the site's ~5-per-IP lockout across all usernames, not just this one.
+    if len(FAILED_LOGINS.get(username.lower(), [])) >= MAX_FAILS or sum(map(len, FAILED_LOGINS.values())) >= MAX_GLOBAL_FAILS:
+        raise HTTPException(429, "Terlalu banyak percobaan. Coba lagi dalam 10 menit")
+
+
+async def checked_auth(username: str, password: str) -> dict:
+    if not username:
+        raise HTTPException(400, "Akun tidak ditemukan")
+    guard_login(username)
+    try:
+        data = await wo("auth", {"username": username, "password": password, "device_type": "phone"})
+    except HTTPException as exc:
+        if exc.detail in ("Password salah", "Username tidak ditemukan"):
+            FAILED_LOGINS.setdefault(username.lower(), []).append(time.time())
+        raise
+    FAILED_LOGINS.pop(username.lower(), None)
+    return data
+
+@api_router.post("/auth/delete-account")
+async def delete_account(body: DeleteAccountIn, x_user_id: Optional[str] = Header(None), authorization: Optional[str] = Header(None)):
+    """WoWonder's delete-user only checks that a password is present, so we verify it ourselves first."""
+    token = token_from(authorization)
+    if not body.password or not x_user_id:
+        raise HTTPException(400, "Masukkan password Anda")
+    me = (await wo("get-user-data", {"user_id": x_user_id, "fetch": "user_data"}, token)).get("user_data") or {}
+    # The password check opens a session for the account whose password was given; deleting through that
+    # session (not the caller's bearer token) guarantees only that account can ever be removed.
+    check = await checked_auth(me.get("username") or "", body.password)
+    if str(check.get("user_id")) != str(x_user_id) or not check.get("access_token"):
+        if check.get("access_token"):
+            try:
+                await wo("delete-access-token", {}, check["access_token"])
+            except HTTPException:
+                pass
+        raise HTTPException(400, "Password salah")
+    await wo("delete-user", {"password": body.password}, check["access_token"])
+    return {"ok": True}
 
 
 @api_router.post("/auth/register")

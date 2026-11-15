@@ -53,3 +53,7 @@
 - Owner must add preview + production origins as Authorized JavaScript origins / redirect URIs on the Web client. Native needs EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID / IOS client IDs (and add them to backend GOOGLE_CLIENT_IDS).
 
 ## Iteration 11 — Google login removed at user request (legal links kept)
+
+## Iteration 12-13 — Delete account (DONE)
+- Profile menu → "Hapus akun" → /delete-account: list of data lost, confirm checkbox, password. Backend /api/auth/delete-account verifies password via WoWonder auth (user_id must match) and deletes through that verified session (WoWonder delete-user doesn't check password itself).
+- Failed-login limiter (3 per username / 4 global per 10 min) protects against the site's per-IP lockout; site lockout message translated.

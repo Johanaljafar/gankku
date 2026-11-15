@@ -248,6 +248,7 @@ export function ProfileView({ userId, isMe, topInset, bottomPad, onBack, onLogou
             <MenuRow icon="shield-checkmark-outline" label="Kebijakan Privasi" testID="menu-privacy" onPress={() => { setMenu(false); openLegal(PRIVACY_URL); }} />
             <MenuRow icon="document-text-outline" label="Ketentuan Layanan" testID="menu-terms" onPress={() => { setMenu(false); openLegal(TERMS_URL); }} />
             {onLogout && <MenuRow icon="log-out-outline" label="Keluar" testID="logout-button" danger onPress={() => { setMenu(false); onLogout(); }} />}
+            {onLogout && <MenuRow icon="trash-outline" label="Hapus akun" testID="menu-delete-account" danger onPress={() => { setMenu(false); router.push("/delete-account"); }} />}
           </Animated.View>
         </Pressable>
       </Modal>

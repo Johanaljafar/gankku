@@ -1,0 +1,36 @@
+{
+  "summary": "Retest of the iteration 12 delete-account fixes. All checks passed. Backend: 5/5 pytest passed. (a) gankku_tester logs in (user_id 3). (b) A random nonexistent username zz_nouser_* gets 400 'Username tidak ditemukan' 3 times, then the 4th attempt gets 429 'Terlalu banyak percobaan. Coba lagi dalam 10 menit'. The limiter ignores letter case, and gankku_tester is not affected by another username's lock. (c) delete-account with no auth returns 401 and with an empty password returns 400. UI at 375x667: testdel22700 logs in, then Profile menu -> menu-delete-account -> tick checkbox -> password -> submit. The calls auth/delete-account 200 and auth/logout 200 run, and the app lands on /login with no page errors. Deletion confirmed: GET /api/users/7 returns 404 'Pengguna tidak ditemukan', and re-login returns 400 'Username tidak ditemukan'. gankku_tester still logs in afterwards. FIX 1 (delete-user now uses check['access_token']), FIX 3 (only a user_id mismatch maps to 'Password salah'; other errors pass through) and FIX 4 (ERROR_ID has 'too many login attempts' -> 'Terlalu banyak percobaan masuk. Coba lagi dalam 10 menit') were verified by code review. FIX 3 and FIX 4 were not run live, to avoid triggering the site IP lockout. 4 failed site logins in total this run (3 from the limiter test, 1 re-login of the deleted account), and no wrong-password attempts. No deprecated Expo packages in the reviewed files.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "/api/auth/login + delete-account (limiter)", "issue": "The limit is per username, while the site lockout is per IP (~5 failures). 2 different usernames with 3 failures each (6 in total) still lock the backend IP for all app users. The limiter reduces the risk but does not fully prevent the lockout. A global cap on failures (e.g. <=4 per 10 min across all usernames) would be needed for that."},
+      {"endpoint": "FAILED_LOGINS", "issue": "Keys are never removed. guard_login resets them to an empty list, so every random username tried stays in memory forever (slow memory growth/DoS). Also a successful login does not clear earlier failures. The store is in-memory, so it is per process and resets on restart."},
+      {"endpoint": "/api/auth/delete-account", "issue": "If the password check succeeds but user_id does not match X-User-Id, the session token opened by checked_auth is never revoked (session leak; rare). If me.username is empty, the request goes to the site with an empty username."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_gankku_iter13_delete_fixes.py", "/app/test_reports/pytest/pytest_iter13.xml"],
+  "action_items": [
+    "Optional: add a global failed-login cap (across all usernames, below the site's ~5/IP threshold) so the WoWonder IP lockout cannot be triggered.",
+    "Optional: prune empty FAILED_LOGINS keys, and revoke check['access_token'] (delete-access-token) on the user_id-mismatch path in delete_account.",
+    "Ongoing: server.py is 1072 lines (>700); split it into router modules."
+  ],
+  "critical_code_review_comments": [
+    "delete_account now deletes using check['access_token'], the session from the password check. A caller token plus someone else's X-User-Id can no longer remove another account without that account's password. FIX 1 is OK.",
+    "checked_auth counts only 'Password salah' and 'Username tidak ditemukan' and runs guard_login before the site call, so the 4th attempt never reaches the site. FIX 2 is OK.",
+    "delete_account no longer wraps errors; 'Password salah' is raised only on a user_id mismatch or a missing token. FIX 3 is OK (code review).",
+    "translate() matches the lowercase 'too many login attempts'. FIX 4 is OK (code review)."
+  ],
+  "updated_files": ["/app/backend/tests/test_gankku_iter13_delete_fixes.py"],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "seed_data_creation": "None. The throwaway account testdel22700 (user_id 7) was deleted through the UI as requested.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "testdel22700 (user_id 7) NO LONGER EXISTS, and neither does testdel1423. gankku_tester / Tester#2026 (user_id 3) is intact; never delete it. This run used 4 failed site logins at about 10:24, so wait more than 10 min before running more failure tests. The backend limiter is in-memory: restarting the backend resets it, but that does not reset the site IP lockout.",
+  "rca_of_issue": ""
+}

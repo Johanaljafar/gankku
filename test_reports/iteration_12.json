@@ -1,0 +1,37 @@
+{
+  "summary": "Delete Account feature tested end-to-end. Backend: 6/6 pytest passed for POST /api/auth/delete-account (no auth 401, missing password 422, empty password 400 'Masukkan password Anda', wrong password 400 'Password salah', missing X-User-Id 400, gankku_tester still logs in afterwards). Frontend (390x844 and 375x667): profile-menu-button -> menu-delete-account (red 'Hapus akun', last item below 'Keluar', 52px tall, fully visible at 375x667) opens /delete-account; empty pw -> 'Masukkan password Anda'; pw + unchecked -> 'Centang pernyataan di atas untuk melanjutkan'; wrong pw + checked -> 'Password salah', stays on screen, account intact; Batal, header back button and direct-load Batal all return to /profile. FULL deletion with throwaway testdel1423 (user_id 5): delete-account 200 -> logout -> redirected to /login; re-login returns 400 'Username tidak ditemukan' (account gone). gankku_tester untouched and still logs in. No page errors. Two backend-side issues found: (1) SECURITY: password verification is bound to client-supplied X-User-Id, not to the bearer token; (2) WoWonder IP-based login lockout is shared across all app users (backend is a single IP) and wrong delete-account passwords count toward it; during lockout the delete screen wrongly shows 'Password salah'. No deprecated Expo packages detected in the reviewed files.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "POST /api/auth/delete-account", "issue": "SECURITY: identity check uses client-controlled X-User-Id header, while deletion uses the bearer token. Someone holding a victim's token can send X-User-Id=<their own id> and their own password: WoWonder 'auth' returns their user_id == X-User-Id so the check passes, then delete-user runs with the VICTIM's token and deletes the victim's account. (Not exploited during testing, from code review of server.py:281-294.)", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "POST /api/auth/delete-account + /api/auth/login", "issue": "WoWonder locks logins per IP ('Too many login attempts please try again later', about 10 min, after roughly 5 failures). All requests come from the backend's single IP, so a handful of wrong passwords from ANY user (login or delete-account check) locks out logins for EVERY app user. Reproduced: after 3 wrong delete-account checks plus earlier failures, even gankku_tester with the correct password got 400 from 10:10 to 10:20."},
+      {"endpoint": "POST /api/auth/delete-account", "issue": "server.py:289-290 turns every HTTPException from the 'auth' check (rate-limit lockout, 502 connection error) into 'Password salah'. During a lockout a user typing the CORRECT password is told the password is wrong."},
+      {"endpoint": "POST /api/auth/login", "issue": "The lockout message is shown untranslated in English ('Too many login attempts please try again later') on login-error. Add it to translate()."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_gankku_iter12_delete_account.py", "/app/test_reports/pytest/pytest_iter12.xml"],
+  "action_items": [
+    "HIGH: In delete_account, bind the deletion to the account whose password was verified. For example, call wo('delete-user', {'password': ...}, check['access_token']) (the token from the verification 'auth' call) instead of the client token, and/or check that the client token's owner equals check.user_id. Do not trust the X-User-Id header alone.",
+    "In delete_account, only map the actual wrong-password error to 'Password salah'. Pass the rate-limit and connection errors (502) through with their own translated messages.",
+    "Lessen the shared WoWonder login lockout: add a per-user/per-client rate limit in the backend before calling WoWonder 'auth', and/or forward the real client IP if the WoWonder site trusts it. Translate 'Too many login attempts please try again later' to Indonesian."
+  ],
+  "critical_code_review_comments": [
+    "server.py delete_account: trust boundary problem described above (header vs token).",
+    "delete-account.tsx: validation order, loading state (ActivityIndicator, disabled while busy), error display, qc.clear() + signOut() + replace('/login') all correct. KeyboardAwareScrollView and safe-area insets are used. testIDs are present on all interactive elements.",
+    "Backend server.py is 1048 lines and should be split into routers/modules (>700 lines)."
+  ],
+  "updated_files": ["/app/backend/tests/test_gankku_iter12_delete_account.py"],
+  "success_rate": {"backend": "100% (6/6 tests); 1 HIGH security issue from code review", "frontend": "100% (all requested flows passed)"},
+  "seed_data_creation": "None. Throwaway account testdel1423 (user_id 5) was deleted permanently as instructed. gankku_tester (user_id 3) was not modified.",
+  "retest_needed": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "testdel1423 NO LONGER EXISTS. To re-test full deletion, register a new TEST_ account via POST /api/auth/register. NEVER submit gankku_tester's correct password on the delete screen. Keep wrong-password attempts to 1-2 per run: WoWonder locks ALL logins from the backend IP for about 10 minutes after about 5 failures. On web, login can take more than 6s, so wait for the URL to change instead of using a fixed sleep. Wait about 2s after /login loads before filling inputs.",
+  "rca_of_issue": "Lockout: WoWonder api 'auth' counts failed logins per remote IP. The FastAPI proxy is the only client IP the site sees, so one counter is shared by all users. The delete-account verification uses the same 'auth' endpoint, so wrong passwords there also count. Security: delete_account uses x_user_id (request header) as the identity for the password check but token_from(authorization) for deletion, and nothing ties the two together."
+}
