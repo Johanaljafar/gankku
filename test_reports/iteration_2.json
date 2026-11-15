@@ -1,0 +1,51 @@
+{
+  "summary": "Iteration 2 (Instagram-style features) on the LIVE gankku.sbs site. Backend: 28/29 pytest passed (test_gankku_social.py + new test_gankku_iter2.py). The one failure was a temporary 502 on /api/groups (WoWonder 'Server disconnected without sending a response'); it passed when re-run. These flows work in the UI when reached through in-app navigation: login, IG feed header (logo, create, chats), stories bar, like toggle (count 1->2->1), reaction picker (6 options, Haha set, then removed), save toggle (shows in the profile Saved tab, toasts appear), share sheet options, post menu (delete shown only on own posts), comment on own post, story viewer (open, next, close, delete own story), Explore grid to post detail, Search 'gank' (Pengguna tab shows Gankku, opens /user/1), Edit profil (about changed, then restored), profile menu (Grup & Halaman, Pesan, Tersimpan, Keluar), communities empty state, follow toggle on /user/1, Kirim pesan to /chat, sending a chat message, chats list, notifications, logout. Two important bugs: (1) reloading the page, or cold-opening any route outside the tabs, logs the user out and leaves an endless spinner. (2) Post search never returns results. No deprecated Expo packages detected (uses expo-video and expo-image). No SafeAreaView issues detected.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "GET /api/search (posts)", "issue": "WoWonder search_for_posts needs an 'id' (user/page/group id). The backend sends none, so WoWonder answers 400 'please check your details'. The backend's try/except hides that error, so posts is always []. Checked directly: without id -> 400; with id=3 -> 1 result. The search for 'Halo' (text of an existing post) returns 0 posts.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "all (wo() helper / shared httpx.AsyncClient)", "issue": "Temporary 502 on GET /api/groups?type=joined_groups. The log shows httpx 'Server disconnected without sending a response': a stale keep-alive connection to gankku.sbs was reused. Retry once on httpx.RemoteProtocolError / ReadError, or lower keepalive_expiry."},
+      {"endpoint": "POST /api/posts/{id}/share", "issue": "Returns only {ok:true}, not the new shared post id. The frontend shareTimeline also does not refresh the feed or user-posts lists, so the shared post does not appear until a manual refresh."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Auth hydration (src/auth.tsx + app/_layout.tsx)", "issue": "Opening or reloading any route outside the tabs (/chats, /user/1, /communities, /group/x, /page/x, /search, /post/x...) shows an endless spinner and LOGS THE USER OUT. RCA: the Stack screens render and run their queries before AuthProvider has loaded the token from storage. Each request gets a 401, the unauthorized handler runs clear() and wipes the stored token, and only the (tabs) layout redirects to /login. The backend log shows 401s on /api/chats, /api/users/1, /api/groups/999999 right after the reload. Natively this would also hit cold-start deep links and push-notification links.", "testID": "chats-screen / profile-header", "priority": "HIGH"},
+      {"component": "Story viewer", "issue": "The progress timer starts before the image has loaded. Story images are large (example: a 4000px, 1.9MB jpg), so the screen stays black for about 2-4s while the progress bar runs. Pause progress until the image's onLoad fires and show a spinner.", "testID": "story-viewer-screen", "priority": "MEDIUM"},
+      {"component": "Post menu delete / Story delete", "issue": "menu-delete-option and story-delete-button delete at once with no confirmation (Instagram asks first). Easy to lose a post or story by accident.", "testID": "menu-delete-option, story-delete-button", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [
+      {"flow": "Search > Postingan tab", "issue": "Always shows 0 results because of the backend search_for_posts bug.", "affected_testIDs": ["search-tab-posts", "search-empty"]},
+      {"flow": "Group/Page detail with an invalid id", "issue": "Could not check the error state in the UI: reaching /group/999999 directly hits the reload/logout bug (endless spinner). The backend correctly returns 404 for /api/groups/999999 and /api/pages/999999.", "affected_testIDs": ["group-error", "page-error"]}
+    ],
+    "design_issues": [
+      {"screen": "Aktivitas (notifications)", "issues": ["Notification text is English from WoWonder ('followed you', 'reacted to your post') inside the Indonesian UI. Map it by notification type.", "The screen title says 'Notifikasi' but the tab says 'Aktivitas'."]},
+      {"screen": "Feed stories bar", "issues": ["The 'Story Anda' bubble with no story shows an empty circle with +, not the user's avatar with a + badge as Instagram does. While a story exists it shows the story thumbnail, not the avatar."]},
+      {"screen": "Toast", "issues": ["The toast covers the header logo with a semi-transparent pink background, so white text on light pink has low contrast."]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_gankku_social.py", "/app/backend/tests/test_gankku_iter2.py", "/app/test_reports/pytest/pytest_iter2.xml"],
+  "action_items": [
+    "HIGH: Gate the root Stack on auth `ready`: render a splash until AuthProvider has loaded the token. Add a redirect to /login for screens outside the tabs when there is no token. Do not let a 401 caused by a request without a token wipe the stored session.",
+    "HIGH: Fix post search in /api/search: pass `id` to search_for_posts (for example run it for the current user plus the users found, then merge), or filter feed/explore posts by text. Do not hide the 400 error silently.",
+    "MEDIUM: Add one retry in wo() for httpx.RemoteProtocolError/ReadError (stale keep-alive) so users stop getting temporary 502s.",
+    "MEDIUM: Add a confirmation dialog before deleting a post or story.",
+    "MEDIUM: Story viewer: start progress only after the media's onLoad; show a loading spinner.",
+    "LOW: After sharing to timeline, refresh the feed and user-posts lists; return the new post id from /api/posts/{id}/share.",
+    "LOW: Show notification text in Indonesian; make the 'Notifikasi' title and 'Aktivitas' tab match; show the avatar in the 'Story Anda' bubble."
+  ],
+  "critical_code_review_comments": [
+    "server.py search(): the bare except around search_for_posts hides a request that can never succeed.",
+    "server.py chats/messages: 'from_me' depends on the X-User-Id header the client sends. Better to get the user id from the token (WoWonder get-user-data with the token's own id) than to trust the header.",
+    "post-card.tsx remove(): no confirmation, and on the detail screen it calls router.back() without checking that there is a screen to go back to."
+  ],
+  "updated_files": ["/app/backend/tests/test_gankku_iter2.py (new)"],
+  "success_rate": {"backend": "97% (28/29, 1 temporary failure that passed on re-run)", "frontend": "~88% (all main flows pass through in-app navigation; deep-link reload and post search fail)"},
+  "seed_data_creation": "Live site writes, all prefixed [test]: 1 comment on own post 3 ('[test] komentar iter2'; there is no endpoint to delete comments), 1 chat message to Gankku ('[test] halo dari pengujian UI'). These were created and then removed or reverted: a story from pytest (deleted), a timeline share from pytest (deleted), save on post 2 (unsaved), about text (restored to 'Akun uji aplikasi Gankku'), reactions on post 2 (removed), follow on user 1 (still following, same as before). The tester's own story id 1 was deleted through the UI, as allowed.",
+  "retest_needed": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Live WoWonder site. Each browser_automation run needs a fresh login (gankku_tester/Tester#2026). Do not use page.goto to routes outside the tabs until the auth hydration bug is fixed: it logs you out. Navigate in-app instead (feed-chats-button, post-author-<id>, explore-search-bar). Tester (user 3) now has no story. Post 3 is the tester's own text post, post 2 is by 3b16caf8c. The explore grid uses post-tile-<id>.",
+  "rca_of_issue": "Logout on deep-link reload: AuthProvider sets ready/token in a useEffect after reading storage, but app/_layout.tsx renders the Stack right away. Screens such as chats.tsx and profile-view.tsx run useQuery as soon as they mount, with no token, and get a 401. The setUnauthorizedHandler callback then calls clear(), which removes the stored token. Reproduce: log in, navigate to /chats in-app, reload the browser: endless spinner, and going to / shows /login. Fix: return a splash from RootLayout (or each stack screen) until ready, and ignore 401s from requests sent without a token."
+}

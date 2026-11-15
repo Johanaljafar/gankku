@@ -3,10 +3,20 @@ import { uploadForm, LocalFile } from "@/src/utils/upload";
 const BASE = `${process.env.EXPO_PUBLIC_BACKEND_URL}/api`;
 
 let token: string | null = null;
+let currentUserId: string | null = null;
 let onUnauthorized: (() => void) | null = null;
+let markReady: () => void = () => {};
+// Requests wait until the saved session has been read from storage.
+const sessionReady = new Promise<void>((resolve) => {
+  markReady = resolve;
+});
 
-export function setApiToken(t: string | null) {
+export function setApiToken(t: string | null, userId: string | null = null) {
   token = t;
+  currentUserId = userId;
+}
+export function markSessionReady() {
+  markReady();
 }
 export function setUnauthorizedHandler(fn: () => void) {
   onUnauthorized = fn;
@@ -20,7 +30,7 @@ export class ApiError extends Error {
   }
 }
 
-async function handle<T>(res: Response): Promise<T> {
+async function handle<T>(res: Response, sentToken: string | null = null): Promise<T> {
   let data: any = null;
   try {
     data = await res.json();
@@ -28,7 +38,9 @@ async function handle<T>(res: Response): Promise<T> {
     data = null;
   }
   if (!res.ok) {
-    if (res.status === 401 && onUnauthorized) onUnauthorized();
+    // Only sign out when the rejected request carried the token that is still current
+    // (a request fired before the session hydrated must not wipe the saved login).
+    if (res.status === 401 && onUnauthorized && sentToken && sentToken === token) onUnauthorized();
     const detail = data?.detail;
     throw new ApiError(typeof detail === "string" ? detail : "Terjadi kesalahan, coba lagi", res.status);
   }
@@ -36,28 +48,84 @@ async function handle<T>(res: Response): Promise<T> {
 }
 
 export async function api<T>(path: string, opts: { method?: string; body?: unknown } = {}): Promise<T> {
+  await sessionReady;
+  const sentToken = token;
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (token) headers.Authorization = `Bearer ${token}`;
+  if (currentUserId) headers["X-User-Id"] = currentUserId;
   const res = await fetch(`${BASE}${path}`, {
     method: opts.method ?? "GET",
     headers,
     body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
   });
-  return handle<T>(res);
+  return handle<T>(res, sentToken);
 }
 
-export async function createPost(text: string, photo?: LocalFile) {
-  const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
-  if (photo) {
-    const res = await uploadForm(`${BASE}/posts`, { fields: { text, privacy: "0" }, files: { photo }, headers });
-    return handle<Post>(res as unknown as Response);
+function authHeaders(): Record<string, string> {
+  const h: Record<string, string> = {};
+  if (token) h.Authorization = `Bearer ${token}`;
+  if (currentUserId) h["X-User-Id"] = currentUserId;
+  return h;
+}
+
+/** Multipart POST; fields only (no file) uses plain FormData. */
+export async function upload<T>(path: string, fields: Record<string, string>, files: Record<string, LocalFile> = {}) {
+  const sentToken = token;
+  if (Object.keys(files).length > 0) {
+    const res = await uploadForm(`${BASE}${path}`, { fields, files, headers: authHeaders() });
+    return handle<T>(res as unknown as Response, sentToken);
   }
   const form = new FormData();
-  form.append("text", text);
-  form.append("privacy", "0");
-  const res = await fetch(`${BASE}/posts`, { method: "POST", body: form, headers });
-  return handle<Post>(res);
+  Object.entries(fields).forEach(([k, v]) => form.append(k, v));
+  const res = await fetch(`${BASE}${path}`, { method: "POST", body: form, headers: authHeaders() });
+  return handle<T>(res, sentToken);
 }
+
+export function createPost(text: string, photo?: LocalFile, target: { group_id?: string; page_id?: string } = {}) {
+  const fields: Record<string, string> = { text, privacy: "0" };
+  if (target.group_id) fields.group_id = target.group_id;
+  if (target.page_id) fields.page_id = target.page_id;
+  return upload<Post>("/posts", fields, photo ? { photo } : {});
+}
+
+export const REACTIONS: { id: string; emoji: string; label: string }[] = [
+  { id: "1", emoji: "👍", label: "Suka" },
+  { id: "2", emoji: "❤️", label: "Cinta" },
+  { id: "3", emoji: "😂", label: "Haha" },
+  { id: "4", emoji: "😮", label: "Wow" },
+  { id: "5", emoji: "😢", label: "Sedih" },
+  { id: "6", emoji: "😡", label: "Marah" },
+];
+
+export type Story = { id: string; type: "image" | "video"; media: string; thumbnail: string; description: string; time: number; view_count: number };
+export type StoryGroup = { user: User; stories: Story[] };
+
+export type Group = {
+  id: string;
+  title: string;
+  username: string;
+  avatar: string;
+  cover: string;
+  about: string;
+  members: number;
+  is_joined: boolean;
+  is_owner: boolean;
+  privacy: string;
+  category: string;
+};
+
+export type Page = {
+  id: string;
+  title: string;
+  username: string;
+  avatar: string;
+  cover: string;
+  about: string;
+  likes: number;
+  is_liked: boolean;
+  is_owner: boolean;
+  category: string;
+};
 
 export type User = {
   id: string;
@@ -86,9 +154,25 @@ export type Post = {
   comments_count: number;
   shares_count: number;
   url: string;
+  is_saved: boolean;
+  video: string;
+  video_thumb: string;
 };
 
 export type Comment = { id: string; text: string; time: number; author: User };
+
+export type Message = {
+  id: string;
+  text: string;
+  time: number;
+  from_me: boolean;
+  seen: boolean;
+  media: string;
+  has_attachment: boolean;
+  pending?: boolean;
+};
+
+export type Chat = { user: User; online: boolean; unread: number; time: number; last_message: Message | null };
 
 export type Notification = {
   id: string;

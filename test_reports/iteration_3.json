@@ -1,0 +1,43 @@
+{
+  "summary": "Retest of the iteration_2 fixes against the live gankku.sbs site. Backend: 9/9 pytest passed. Post search returns post 3 for 'Halo'. Notifications are in Indonesian. Story create/delete works, and the logs show the wo() retry firing. Frontend: deep-link/reload of non-tab screens was STILL logging the user out. RCA: AuthGate mounts the Stack under the splash, so the first screen query goes out without a token and gets a 401. When that response arrives the token has already hydrated, and handle() in api.ts checks the current module-level token, so it wipes the session. I applied a minimal fix in api.ts: sign out only if the token sent with the request is still the current token. After the fix: /chats, /user/1, /communities, /search and /post/3 load after reload or deep link. Signed-out visits redirect to /login, and a bogus stored token still signs out. All other retested items pass: post delete confirm (cancel/confirm), story delete confirm (cancel/confirm, progress paused during confirm), story spinner with progress held at 0% while media loads, share-to-timeline refreshes the feed (new post on top), 'Aktivitas' title, Indonesian notifications, 'Story Anda' avatar + badge, dark toast below the header. Regression of like, save, chat send (1 message) and profile grid passed. No deprecated Expo packages found.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "wo() helper", "issue": "It retries on any httpx.TransportError (including ReadTimeout) and on ValueError for every endpoint, writes included (new_post, send-message, share, create-story). A timeout after the site already processed the request can create a duplicate post or message. Retry only on connection-level errors (RemoteProtocolError/ConnectError), or only for reads."},
+      {"endpoint": "POST /api/posts/{id}/share", "issue": "Still returns only {ok:true} instead of the new post id (LOW item from iteration 2)."},
+      {"endpoint": "GET /api/groups/{id} 404", "issue": "The error text 'Group not found' is not translated to Indonesian."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Chat room header", "issue": "The header uses only route params (name/avatar). A deep link or reload of /chat/1 shows '?' and 'Chat' instead of the user's name. Fetch the user when the params are missing. Ref: app/chat/[id].tsx:18,62-64", "testID": "chat-header-user", "priority": "LOW"},
+      {"component": "Group/Page detail 404", "issue": "The QueryClient uses the default retry=3, also for 4xx. An invalid group/page spins for about 14s before 'Gagal memuat' appears. Set retry to skip 4xx (ApiError.status < 500). Ref: src/query-client.ts:7", "testID": "", "priority": "LOW"}
+    ],
+    "integration_issues": [
+      {"flow": "Deep link / reload of non-tab screens", "issue": "FIXED BY T1 in src/api.ts. A 401 from a pre-hydration request (sent without a token) called onUnauthorized because handle() checked the token current at response time, and the session was wiped. Root cause still exists: AuthGate renders <Stack> under the splash before ready, so every deep-linked screen fires its queries without a token first (logs show 401 auth=False, then 200 on the react-query retry). Render the Stack only when ready, or gate queries on the token.", "affected_testIDs": ["auth-splash", "chats-screen", "post-detail-screen", "communities-screen"]}
+    ],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_gankku_iter3.py", "/app/backend/tests/helper_iter3_seed.py", "/app/test_reports/pytest/pytest_iter3.xml"],
+  "action_items": [
+    "MEDIUM: In AuthGate, do not mount <Stack> until `ready` (keep the splash), or add `enabled: !!token` to queries. This stops the unauthenticated first requests and the 1s delay on deep links. Keep T1's sentToken check in src/api.ts.",
+    "MEDIUM: wo() retry: limit it to connection-level errors (RemoteProtocolError/ConnectError), or to idempotent reads, so posts and messages are not sent twice after a ReadTimeout.",
+    "LOW: Chat header: when name/avatar params are missing, load the user with GET /api/users/{id}.",
+    "LOW: QueryClient: retry: (n, e) => !(e?.status >= 400 && e?.status < 500) && n < 2.",
+    "LOW: Return the new post id from /api/posts/{id}/share; translate 'Group not found'/'Page not found'.",
+    "LOW: Story viewer: after cancelling delete, progress restarts from 0 instead of resuming."
+  ],
+  "critical_code_review_comments": [
+    "src/api.ts handle() originally used the module-level token at response time for the 401 check. That was a race with hydration. Now fixed with sentToken.",
+    "auth-gate.tsx overlays the splash but still renders the Stack, so screens mount and fetch before auth is ready.",
+    "server.py wo() retry is not idempotency-aware (see backend minor issues)."
+  ],
+  "updated_files": ["/app/frontend/src/api.ts", "/app/backend/tests/test_gankku_iter3.py", "/app/backend/tests/helper_iter3_seed.py"],
+  "success_rate": {"backend": "100% (9/9)", "frontend": "100% of retested items after the T1 fix in api.ts (deep-link was failing before the fix)"},
+  "seed_data_creation": "Created and deleted: post 10 ('[test] hapus konfirmasi iter3', deleted via UI), stories 7 and 8 (deleted via API and UI), shared post 11 (deleted via API). One chat message '[test] iter3 cek kirim' was sent to user 1 and not deleted. The tester's reaction on post 3 went from Love to Like during the like-toggle test and was restored to Love (reaction 2) via the API.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Live WoWonder site. page.goto to non-tab routes now works after login (fixed in api.ts). The tester (user 3) has no story and only post 3. Post 2 is by 3b16caf8c, and post 9 is by gankku. Groups 1 and page 1 do not exist (404). Reaction ids: 1=Suka, 2=Cinta. Use helper_iter3_seed.py [post|story|list] to create or list test data.",
+  "rca_of_issue": "Repro: log in, then page.goto('/chats'). The network shows 'GET /api/chats 401 auth=False', then localStorage auth_token/auth_user_id are removed and the app redirects to /login. Cause: the Stack mounts before AuthProvider hydrates, the chats query fires with no token, and the 401 arrives after setApiToken(t). handle() saw a non-null token and called onUnauthorized, which cleared the session. Mitigation applied: capture sentToken per request and call onUnauthorized only if sentToken && sentToken === token. Verified: all deep links load, and a bogus stored token still signs out."
+}

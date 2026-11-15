@@ -17,7 +17,7 @@
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
-        "backgroundColor": "#000000"
+        "backgroundColor": "#1C1C1C"
       },
       "package": "com.emergent.appbuild.p86d3m"
     },
@@ -34,7 +34,7 @@
           "image": "./assets/images/splash-image.png",
           "imageWidth": 200,
           "resizeMode": "contain",
-          "backgroundColor": "#000000"
+          "backgroundColor": "#1C1C1C"
         }
       ],
       "expo-font",
@@ -48,7 +48,8 @@
         {
           "photosPermission": "Bagikan foto dari galeri ke postingan Anda"
         }
-      ]
+      ],
+      "expo-video"
     ],
     "experiments": {
       "typedRoutes": true

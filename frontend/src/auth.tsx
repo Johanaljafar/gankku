@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 
-import { api, setApiToken, setUnauthorizedHandler } from "@/src/api";
+import { api, markSessionReady, setApiToken, setUnauthorizedHandler } from "@/src/api";
 import { queryClient } from "@/src/query-client";
 import { storage } from "@/src/utils/storage";
 
@@ -36,10 +36,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const t = await storage.secureGet(TOKEN_KEY, null);
       const u = await storage.secureGet(USER_KEY, null);
       if (typeof t === "string" && typeof u === "string") {
-        setApiToken(t);
+        setApiToken(t, u);
         setToken(t);
         setUserId(u);
       }
+      markSessionReady();
       setReady(true);
     })();
     setUnauthorizedHandler(() => {
@@ -50,7 +51,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const signIn = useCallback(async (t: string, u: string) => {
     await storage.secureSet(TOKEN_KEY, t);
     await storage.secureSet(USER_KEY, u);
-    setApiToken(t);
+    setApiToken(t, u);
     setToken(t);
     setUserId(u);
   }, []);

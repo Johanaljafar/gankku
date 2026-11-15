@@ -26,7 +26,7 @@ export default function Notifications() {
   return (
     <View style={styles.root} testID="notifications-screen">
       <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
-        <Text style={styles.title}>Notifikasi</Text>
+        <Text style={styles.title}>Aktivitas</Text>
       </View>
       {q.isLoading ? (
         <LoadingState />

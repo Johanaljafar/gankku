@@ -14,14 +14,18 @@ export default function TabsLayout() {
 
   if (usesNativeTabs) {
     return (
-      <NativeTabs tintColor={colors.brandPrimary}>
+      <NativeTabs tintColor={colors.onSurface}>
         <NativeTabs.Trigger name="index">
           <NativeTabs.Trigger.Icon sf={{ default: "house", selected: "house.fill" }} />
           <NativeTabs.Trigger.Label>Beranda</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
+        <NativeTabs.Trigger name="explore">
+          <NativeTabs.Trigger.Icon sf={{ default: "magnifyingglass", selected: "magnifyingglass" }} />
+          <NativeTabs.Trigger.Label>Jelajah</NativeTabs.Trigger.Label>
+        </NativeTabs.Trigger>
         <NativeTabs.Trigger name="notifications">
-          <NativeTabs.Trigger.Icon sf={{ default: "bell", selected: "bell.fill" }} />
-          <NativeTabs.Trigger.Label>Notifikasi</NativeTabs.Trigger.Label>
+          <NativeTabs.Trigger.Icon sf={{ default: "heart", selected: "heart.fill" }} />
+          <NativeTabs.Trigger.Label>Aktivitas</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
         <NativeTabs.Trigger name="profile">
           <NativeTabs.Trigger.Icon sf={{ default: "person", selected: "person.fill" }} />
@@ -35,7 +39,7 @@ export default function TabsLayout() {
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: colors.brandPrimary,
+        tabBarActiveTintColor: colors.onSurface,
         tabBarInactiveTintColor: colors.muted,
         tabBarStyle: {
           backgroundColor: colors.surface,
@@ -55,12 +59,20 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
+        name="explore"
+        options={{
+          title: "Jelajah",
+          tabBarButtonTestID: "tab-explore",
+          tabBarIcon: ({ color, focused }) => <Ionicons name={focused ? "search" : "search-outline"} size={24} color={color} />,
+        }}
+      />
+      <Tabs.Screen
         name="notifications"
         options={{
-          title: "Notifikasi",
+          title: "Aktivitas",
           tabBarButtonTestID: "tab-notifications",
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? "notifications" : "notifications-outline"} size={24} color={color} />
+            <Ionicons name={focused ? "heart" : "heart-outline"} size={24} color={color} />
           ),
         }}
       />

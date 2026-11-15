@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
 import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { ActivityIndicator, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
@@ -18,6 +18,7 @@ export default function CreatePost() {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  const params = useLocalSearchParams<{ group_id?: string; page_id?: string; target?: string }>();
   const toast = useToast();
   const qc = useQueryClient();
   const [text, setText] = useState("");
@@ -39,10 +40,13 @@ export default function CreatePost() {
       await createPost(
         text.trim(),
         photo ? { uri: photo.uri, name: photo.fileName || "photo.jpg", mimeType: photo.mimeType || "image/jpeg" } : undefined,
+        { group_id: params.group_id, page_id: params.page_id },
       );
       if (Platform.OS !== "web") Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       qc.invalidateQueries({ queryKey: ["feed"] });
       qc.invalidateQueries({ queryKey: ["user-posts"] });
+      qc.invalidateQueries({ queryKey: ["group-posts"] });
+      qc.invalidateQueries({ queryKey: ["page-posts"] });
       toast("Post berhasil dibagikan", "success");
       close();
     } catch (e: any) {
@@ -67,6 +71,12 @@ export default function CreatePost() {
       </View>
 
       <ScrollView style={styles.flex} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        {params.target ? (
+          <View style={styles.targetPill} testID="create-post-target">
+            <Ionicons name="people-outline" size={14} color={colors.onBrandTertiary} />
+            <Text style={styles.targetText}>Diposting ke {params.target}</Text>
+          </View>
+        ) : null}
         <TextInput
           testID="create-post-input"
           value={text}
@@ -109,6 +119,8 @@ const useStyles = makeStyles((c) => ({
   postBtn: { minWidth: 72, height: 36, borderRadius: 999, backgroundColor: c.brandPrimary, alignItems: "center", justifyContent: "center", paddingHorizontal: 16 },
   postText: { color: c.onBrandPrimary, fontWeight: "600", fontSize: 15 },
   content: { padding: 16 },
+  targetPill: { flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "flex-start", backgroundColor: c.brandTertiary, paddingHorizontal: 12, height: 32, borderRadius: 16, marginBottom: 12 },
+  targetText: { color: c.onBrandTertiary, fontSize: 13, fontWeight: "600" },
   input: { fontSize: 18, lineHeight: 26, color: c.onSurface, minHeight: 140, textAlignVertical: "top" },
   preview: { marginTop: 16, borderRadius: 12, overflow: "hidden" },
   previewImg: { width: "100%", aspectRatio: 4 / 3, backgroundColor: c.surfaceTertiary },

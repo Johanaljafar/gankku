@@ -30,7 +30,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             entering={FadeInUp}
             exiting={FadeOutUp}
             pointerEvents="none"
-            style={[styles.toast, { top: insets.top + 8 }, toast.kind === "error" ? styles.error : toast.kind === "success" ? styles.success : null]}
+            style={[styles.toast, { top: insets.top + 60 }, toast.kind === "error" ? styles.error : toast.kind === "success" ? styles.success : null]}
             testID="toast-message"
           >
             <Text style={styles.text}>{toast.msg}</Text>
@@ -59,7 +59,7 @@ const useStyles = makeStyles((c) => ({
     shadowOffset: { width: 0, height: 4 },
     elevation: 6,
   },
-  error: { backgroundColor: c.error },
-  success: { backgroundColor: c.brandPrimary },
-  text: { color: c.onSurfaceInverse, fontSize: 14, fontWeight: "500" },
+  error: { backgroundColor: c.surfaceInverse, borderLeftWidth: 4, borderLeftColor: c.error },
+  success: { backgroundColor: c.surfaceInverse, borderLeftWidth: 4, borderLeftColor: c.success },
+  text: { color: c.onSurfaceInverse, fontSize: 14, fontWeight: "600" },
 }));

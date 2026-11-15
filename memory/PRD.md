@@ -1,24 +1,33 @@
 # Gankku Mobile — PRD
 
 ## Original problem
-"Bangun aplikasi mobile: dari file di atas" → no file attached; user clarified: build a mobile app for https://gankku.sbs (a WoWonder v3 social network), multi-user with accounts.
+"Bangun aplikasi mobile: dari file di atas". No file was attached; the user clarified: build a mobile app for https://gankku.sbs, a WoWonder v3 social network, with multiple users and accounts. Later requests:
+- add chat
+- use the uploaded logo
+- include all the website features
+- make it look and work like Instagram
 
 ## Architecture
-- Expo Router app (Indonesian UI, sage green theme) → FastAPI proxy (`/api/*`) → WoWonder API v2 at WOWONDER_URL.
-- WOWONDER_SERVER_KEY is kept in the backend only; the app stores the user's WoWonder access_token in secure storage.
-- No MongoDB data. All content lives on gankku.sbs.
+- Expo Router app (Indonesian UI, Instagram-style, brand colours from the logo) → FastAPI proxy (`/api/*`) → WoWonder API v2 at WOWONDER_URL.
+- WOWONDER_SERVER_KEY stays on the backend. The app stores the WoWonder access_token in secure storage and sends the `X-User-Id` header.
+- Chat message text is decrypted on the backend (AES-128-ECB, keyed by the message time).
+- There is no MongoDB data. All content lives on gankku.sbs.
 
-## Implemented (2026-06)
-- Login / register / logout (real gankku.sbs accounts)
-- Beranda feed with infinite scroll, pull to refresh, like toggle, "Buat Post" button
-- Create post (text + photo) as a modal
-- Post detail with comments + sticky comment input
-- Profile tab (cover, avatar, stats, posts, logout); other user profiles with follow/unfollow
-- Notifications list
-- Common site errors translated to Indonesian
+## Implemented (2026-11)
+- Login, register and logout. The session is restored on reload or deep link (AuthGate, sessionReady).
+- Tabs: Beranda, Jelajah, Aktivitas, Profil.
+- **Beranda:** stories bar, Instagram-style post cards with:
+  - double-tap like and 6 reactions
+  - comments, share (to timeline or as a link), save
+  - delete own post, with confirmation
+  - photo carousel
+- **Stories:** viewer with progress bars, upload of photo or video, delete with confirmation, view count.
+- **Chat:** list and chat room (polls every 4s), unread badge in the feed header.
+- **Jelajah:** grid of posts and search across users, posts, groups and pages.
+- **Profil:** stats, grid, saved tab, edit profile (name, bio, avatar, cover), share profile, menu.
+- **Groups and pages:** lists, detail screens, join or like, post into a group or page.
+- Notifications in Indonesian.
 
 ## Backlog
-- P1: Chat / messages (WoWonder get_chats, send-message)
-- P1: Stories, search for users and posts
-- P1: Edit profile and avatar
-- P2: Multiple reactions, share, groups/pages, Google login
+- P1: Reels / video playback in the feed, comment replies and likes, story replies, sending images in chat
+- P2: Create a group or page, privacy settings, blocking, Google login, push notifications (only if the user asks)

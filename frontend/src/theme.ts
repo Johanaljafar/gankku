@@ -54,14 +54,14 @@ const light = {
   // Brand: the identity color and the fills built from it.
   // Neutral by default; replace with the design guidelines values.
   // ---------------------------------------------------------------------------
-  brand: "#5B8266", // base hue, anchor only; Primary, Secondary, Tertiary are weights of it
+  brand: "#F0284A", // base hue, anchor only; Primary, Secondary, Tertiary are weights of it
   onBrand: "#FFFFFF", // text and icons placed directly on brand
-  brandPrimary: "#5B8266", // primary CTA, active tab indicator, selected states
+  brandPrimary: "#E8254C", // primary CTA, active tab indicator, selected states
   onBrandPrimary: "#FFFFFF", // text and icons on brandPrimary
-  brandSecondary: "#85A38D", // secondary CTA, less prominent accents
+  brandSecondary: "#8E2BB8", // secondary CTA, less prominent accents
   onBrandSecondary: "#FFFFFF", // text and icons on brandSecondary
-  brandTertiary: "#E9F0EB", // chips, tags, badges, subtle brand moments
-  onBrandTertiary: "#2C4633", // text and icons on brandTertiary
+  brandTertiary: "#FDE8EC", // chips, tags, badges, subtle brand moments
+  onBrandTertiary: "#8A1530", // text and icons on brandTertiary
 
   // ---------------------------------------------------------------------------
   // Status: semantic only, never decorative. Fill for badges, banners and

@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { makeStyles, useTheme } from "@/src/theme";
 
-export const LOGO = "https://gankku.sbs/themes/wowonder/img/logo.jpg";
+export const LOGO = require("@/assets/images/logo.png");
 
 export function AuthShell({ title, subtitle, children }: { title: string; subtitle: string; children: React.ReactNode }) {
   const styles = useAuthStyles();
@@ -19,7 +19,7 @@ export function AuthShell({ title, subtitle, children }: { title: string; subtit
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={[styles.content, { paddingTop: insets.top + 48, paddingBottom: insets.bottom + 24 }]}
       >
-        <Image source={{ uri: LOGO }} style={styles.logo} contentFit="cover" testID="auth-logo" />
+        <Image source={LOGO} style={styles.logo} contentFit="contain" testID="auth-logo" />
         <Text style={styles.title}>{title}</Text>
         <Text style={styles.subtitle}>{subtitle}</Text>
         <View style={styles.form}>{children}</View>
@@ -69,7 +69,7 @@ export function PrimaryButton({ title, onPress, loading, testID }: { title: stri
 export const useAuthStyles = makeStyles((c) => ({
   root: { flex: 1, backgroundColor: c.surface },
   content: { paddingHorizontal: 24, flexGrow: 1 },
-  logo: { width: 96, height: 96, borderRadius: 24, marginBottom: 24, backgroundColor: c.surfaceInverse },
+  logo: { width: 104, height: 104, marginBottom: 24 },
   title: { fontSize: 28, fontWeight: "700", color: c.onSurface, letterSpacing: -0.5 },
   subtitle: { fontSize: 15, color: c.muted, marginTop: 6, lineHeight: 22 },
   form: { marginTop: 32, gap: 16 },

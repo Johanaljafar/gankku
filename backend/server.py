@@ -3,8 +3,13 @@
 The WoWonder server_key stays on this server; the app only holds the user's
 WoWonder access_token (sent as `Authorization: Bearer <token>`).
 """
+import asyncio
+import base64
 import html
 import logging
+from datetime import datetime, timezone
+
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 import os
 import re
 from pathlib import Path
@@ -34,6 +39,9 @@ ERROR_ID = {
     "password not match": "Konfirmasi password tidak sama",
     "invalid email": "Format email tidak valid",
     "post not found": "Post tidak ditemukan",
+    "group not found": "Grup tidak ditemukan",
+    "page not found": "Halaman tidak ditemukan",
+    "user not found": "Pengguna tidak ditemukan",
 }
 
 
@@ -73,11 +81,21 @@ def token_from(authorization: Optional[str]) -> str:
 async def wo(endpoint: str, data: dict, token: Optional[str] = None, files=None) -> dict:
     params = {"access_token": token} if token else None
     payload = {"server_key": server_key(), **{k: v for k, v in data.items() if v is not None}}
-    try:
-        res = await http.post(f"{WOWONDER_URL}/api/{endpoint}", params=params, data=payload, files=files)
-        body = res.json()
-    except (httpx.HTTPError, ValueError) as exc:
-        logger.error("WoWonder %s failed: %s", endpoint, exc)
+    body = None
+    for attempt in range(2):  # one retry when a pooled connection to the site has gone stale
+        try:
+            res = await http.post(f"{WOWONDER_URL}/api/{endpoint}", params=params, data=payload, files=files)
+            body = res.json()
+            break
+        except ValueError:
+            break
+        except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout, httpx.RemoteProtocolError) as exc:
+            # Safe to retry: the request never reached the site (or the idle connection was closed).
+            logger.warning("WoWonder %s attempt %d failed: %s", endpoint, attempt + 1, exc)
+        except httpx.HTTPError as exc:
+            logger.error("WoWonder %s failed: %s", endpoint, exc)
+            break
+    if body is None:
         raise HTTPException(502, "Tidak dapat terhubung ke server Gankku")
     if str(body.get("api_status")) != "200":
         err = body.get("errors") or {}
@@ -159,6 +177,9 @@ def norm_post(p: dict) -> dict:
         "comments_count": to_int(p.get("post_comments")),
         "shares_count": to_int(p.get("post_shares")),
         "url": p.get("url") or "",
+        "is_saved": bool(p.get("is_post_saved")),
+        "video": pf if re.search(r"\.(mp4|mov|webm|m4v)(\?|$)", pf, re.I) else "",
+        "video_thumb": p.get("postFileThumb") or "",
     }
 
 
@@ -171,11 +192,38 @@ def norm_comment(c: dict) -> dict:
     }
 
 
+NOTIF_ID = {
+    "following": "mulai mengikuti Anda",
+    "reaction": "menanggapi post Anda",
+    "liked_post": "menyukai post Anda",
+    "wondered_post": "menanggapi post Anda",
+    "comment": "mengomentari post Anda",
+    "comment_reply": "membalas komentar Anda",
+    "liked_comment": "menyukai komentar Anda",
+    "comment_mention": "menyebut Anda dalam komentar",
+    "post_mention": "menyebut Anda dalam post",
+    "shared_post": "membagikan post Anda",
+    "share_post": "membagikan post Anda",
+    "visited_profile": "mengunjungi profil Anda",
+    "viewed_story": "melihat story Anda",
+    "profile_wall_post": "menulis di linimasa Anda",
+    "joined_group": "bergabung dengan grup Anda",
+    "liked_page": "menyukai halaman Anda",
+    "accepted_request": "menerima permintaan Anda",
+    "accepted_invite": "menerima undangan Anda",
+    "invited_page": "mengundang Anda menyukai halaman",
+    "added_you_to_group": "menambahkan Anda ke grup",
+    "requested_to_join_group": "ingin bergabung ke grup Anda",
+    "remaining": "mengirim notifikasi",
+}
+
+
 def norm_notification(n: dict) -> dict:
+    ntype = n.get("type") or ""
     return {
         "id": str(n.get("id") or ""),
-        "type": n.get("type") or "",
-        "text": clean_text(n.get("type_text") or n.get("text")),
+        "type": ntype,
+        "text": NOTIF_ID.get(ntype) or clean_text(n.get("type_text") or n.get("text")),
         "time": to_int(n.get("time")),
         "seen": str(n.get("seen")) not in ("0", "", "None"),
         "post_id": str(n.get("post_id") or "") if str(n.get("post_id") or "0") != "0" else "",
@@ -264,6 +312,7 @@ async def get_post(post_id: str, authorization: Optional[str] = Header(None)):
 
 @api_router.post("/posts")
 async def create_post(text: str = Form(""), privacy: str = Form("0"), photo: Optional[UploadFile] = File(None),
+                      group_id: Optional[str] = Form(None), page_id: Optional[str] = Form(None),
                       authorization: Optional[str] = Header(None)):
     token = token_from(authorization)
     if not text.strip() and not photo:
@@ -272,7 +321,8 @@ async def create_post(text: str = Form(""), privacy: str = Form("0"), photo: Opt
     if photo:
         content = await photo.read()
         files = [("postPhotos[]", (photo.filename or "photo.jpg", content, photo.content_type or "image/jpeg"))]
-    data = await wo("new_post", {"postText": text, "postPrivacy": privacy}, token, files=files)
+    data = await wo("new_post", {"postText": text, "postPrivacy": privacy, "group_id": group_id or None,
+                              "page_id": page_id or None}, token, files=files)
     post = data.get("post_data")
     return norm_post(post) if isinstance(post, dict) else {"ok": True}
 
@@ -282,6 +332,20 @@ async def delete_post(post_id: str, authorization: Optional[str] = Header(None))
     token = token_from(authorization)
     await wo("post-actions", {"post_id": post_id, "action": "delete"}, token)
     return {"ok": True}
+
+
+@api_router.post("/posts/{post_id}/save")
+async def save_post(post_id: str, authorization: Optional[str] = Header(None)):
+    token = token_from(authorization)
+    data = await wo("post-actions", {"post_id": post_id, "action": "save"}, token)
+    return {"saved": data.get("action") == "saved post"}
+
+
+@api_router.get("/saved")
+async def saved(after_post_id: Optional[str] = None, authorization: Optional[str] = Header(None)):
+    token = token_from(authorization)
+    data = await wo("posts", {"type": "saved", "limit": 30, "after_post_id": after_post_id}, token)
+    return {"posts": [norm_post(p) for p in data.get("data") or [] if isinstance(p, dict)]}
 
 
 @api_router.post("/posts/{post_id}/react")
@@ -327,6 +391,289 @@ async def notifications(authorization: Optional[str] = Header(None)):
     token = token_from(authorization)
     data = await wo("get-general-data", {"fetch": "notifications"}, token)
     return {"notifications": [norm_notification(n) for n in data.get("notifications") or [] if isinstance(n, dict)]}
+
+
+# ---------- chat ----------
+def decrypt_message(text: Any, time: Any) -> str:
+    """WoWonder stores message text as AES-128-ECB(base64) keyed by the message time."""
+    if not text:
+        return ""
+    try:
+        key = str(time).encode().ljust(16, b"\0")[:16]
+        dec = Cipher(algorithms.AES(key), modes.ECB()).decryptor()
+        raw = dec.update(base64.b64decode(str(text))) + dec.finalize()
+        raw = raw[: -raw[-1]] if raw and 0 < raw[-1] <= 16 else raw
+        return clean_text(raw.decode("utf-8"))
+    except Exception:
+        return clean_text(text)
+
+
+def norm_message(m: dict, me: str) -> dict:
+    media = m.get("media") or ""
+    return {
+        "id": str(m.get("id") or ""),
+        "text": decrypt_message(m.get("text"), m.get("time")),
+        "time": to_int(m.get("time")),
+        "from_me": str(m.get("from_id")) == me,
+        "seen": str(m.get("seen")) not in ("0", ""),
+        "media": media if re.search(r"\.(jpe?g|png|gif|webp)(\?|$)", media, re.I) else "",
+        "has_attachment": bool(media),
+    }
+
+
+class MessageIn(BaseModel):
+    text: str
+    hash_id: Optional[str] = None
+
+
+@api_router.get("/chats")
+async def chats(x_user_id: Optional[str] = Header(None), authorization: Optional[str] = Header(None)):
+    token = token_from(authorization)
+    data = await wo("get_chats", {"user_limit": 50, "data_type": "users"}, token)
+    out = []
+    for c in data.get("data") or []:
+        if not isinstance(c, dict) or c.get("chat_type", "user") != "user":
+            continue
+        last = c.get("last_message") if isinstance(c.get("last_message"), dict) else {}
+        out.append({
+            "user": norm_user(c),
+            "online": c.get("lastseen_status") == "on",
+            "unread": to_int(c.get("message_count")),
+            "time": to_int(c.get("chat_time")),
+            "last_message": norm_message(last, x_user_id or "") if last else None,
+        })
+    return {"chats": out}
+
+
+@api_router.get("/chats/{user_id}/messages")
+async def chat_messages(user_id: str, after_message_id: Optional[str] = None, before_message_id: Optional[str] = None,
+                        x_user_id: Optional[str] = Header(None), authorization: Optional[str] = Header(None)):
+    token = token_from(authorization)
+    data = await wo("get_user_messages", {"recipient_id": user_id, "limit": 40,
+                                          "after_message_id": after_message_id,
+                                          "before_message_id": before_message_id}, token)
+    msgs = [norm_message(m, x_user_id or "") for m in data.get("messages") or [] if isinstance(m, dict)]
+    msgs.sort(key=lambda m: to_int(m["id"]))
+    return {"messages": msgs, "typing": bool(data.get("typing"))}
+
+
+@api_router.post("/chats/{user_id}/messages")
+async def send_message(user_id: str, body: MessageIn, x_user_id: Optional[str] = Header(None),
+                       authorization: Optional[str] = Header(None)):
+    token = token_from(authorization)
+    if not body.text.strip():
+        raise HTTPException(400, "Pesan tidak boleh kosong")
+    data = await wo("send-message", {"user_id": user_id, "text": body.text,
+                                     "message_hash_id": body.hash_id or str(int(datetime.now(timezone.utc).timestamp() * 1000))}, token)
+    msgs = data.get("message_data") or []
+    return norm_message(msgs[0], x_user_id or "") if msgs and isinstance(msgs[0], dict) else {"ok": True}
+
+# ---------- stories ----------
+def first_file(items: Any) -> str:
+    if isinstance(items, list) and items and isinstance(items[0], dict):
+        return items[0].get("filename") or ""
+    return ""
+
+
+def norm_story(st: dict) -> dict:
+    video = first_file(st.get("videos"))
+    image = first_file(st.get("images"))
+    return {
+        "id": str(st.get("id") or ""),
+        "type": "video" if video else "image",
+        "media": video or image or st.get("thumbnail") or "",
+        "thumbnail": st.get("thumbnail") or image or "",
+        "description": clean_text(st.get("description")),
+        "time": to_int(st.get("posted")),
+        "view_count": to_int(st.get("view_count")),
+    }
+
+
+@api_router.get("/stories")
+async def stories(authorization: Optional[str] = Header(None)):
+    token = token_from(authorization)
+    data = await wo("get-user-stories", {"limit": 50}, token)
+    out = []
+    for u in data.get("stories") or []:
+        if not isinstance(u, dict):
+            continue
+        items = [norm_story(st) for st in u.get("stories") or [] if isinstance(st, dict)]
+        if items:
+            out.append({"user": norm_user(u), "stories": items})
+    return {"stories": out}
+
+
+@api_router.post("/stories")
+async def create_story(file: UploadFile = File(...), description: str = Form(""),
+                       authorization: Optional[str] = Header(None)):
+    token = token_from(authorization)
+    ctype = file.content_type or "image/jpeg"
+    file_type = "video" if ctype.startswith("video") else "image"
+    content = await file.read()
+    data = await wo("create-story", {"file_type": file_type, "story_description": description}, token,
+                    files=[("file", (file.filename or f"story.{'mp4' if file_type == 'video' else 'jpg'}", content, ctype))])
+    return {"story_id": str(data.get("story_id") or "")}
+
+
+@api_router.delete("/stories/{story_id}")
+async def delete_story(story_id: str, authorization: Optional[str] = Header(None)):
+    token = token_from(authorization)
+    await wo("delete-story", {"story_id": story_id}, token)
+    return {"ok": True}
+
+
+# ---------- groups & pages ----------
+def norm_group(g: dict) -> dict:
+    return {
+        "id": str(g.get("group_id") or g.get("id") or ""),
+        "title": clean_text(g.get("group_title") or g.get("name") or g.get("group_name")),
+        "username": g.get("group_name") or "",
+        "avatar": g.get("avatar") or "",
+        "cover": g.get("cover") or "",
+        "about": clean_text(g.get("about")),
+        "members": to_int(g.get("members") or g.get("members_count")),
+        "is_joined": g.get("is_joined") in (True, 1, "1", "yes") or str(g.get("is_joined")) == "1",
+        "is_owner": bool(g.get("is_owner")),
+        "privacy": str(g.get("privacy") or ""),
+        "category": g.get("category") or "",
+    }
+
+
+def norm_page(pg: dict) -> dict:
+    return {
+        "id": str(pg.get("page_id") or pg.get("id") or ""),
+        "title": clean_text(pg.get("page_title") or pg.get("name") or pg.get("page_name")),
+        "username": pg.get("page_name") or "",
+        "avatar": pg.get("avatar") or "",
+        "cover": pg.get("cover") or "",
+        "about": clean_text(pg.get("about") or pg.get("page_description")),
+        "likes": to_int(pg.get("likes") or pg.get("likes_count")),
+        "is_liked": pg.get("is_liked") in (True, 1, "1", "yes"),
+        "is_owner": bool(pg.get("is_page_onwer") or pg.get("is_owner")),
+        "category": pg.get("category") or "",
+    }
+
+
+@api_router.get("/groups")
+async def groups(type: str = "joined_groups", x_user_id: Optional[str] = Header(None),
+                 authorization: Optional[str] = Header(None)):
+    token = token_from(authorization)
+    if type not in ("joined_groups", "my_groups"):
+        raise HTTPException(400, "Jenis grup tidak valid")
+    data = await wo("get-my-groups", {"type": type, "user_id": x_user_id, "limit": 50}, token)
+    return {"groups": [norm_group(g) for g in data.get("data") or [] if isinstance(g, dict)]}
+
+
+@api_router.get("/groups/{group_id}")
+async def group(group_id: str, authorization: Optional[str] = Header(None)):
+    token = token_from(authorization)
+    data = await wo("get-group-data", {"group_id": group_id}, token)
+    return norm_group(data.get("group_data") or {})
+
+
+@api_router.get("/groups/{group_id}/posts")
+async def group_posts(group_id: str, after_post_id: Optional[str] = None, authorization: Optional[str] = Header(None)):
+    token = token_from(authorization)
+    data = await wo("posts", {"type": "get_group_posts", "id": group_id, "limit": 15, "after_post_id": after_post_id}, token)
+    return {"posts": [norm_post(p) for p in data.get("data") or [] if isinstance(p, dict)]}
+
+
+@api_router.post("/groups/{group_id}/join")
+async def join_group(group_id: str, authorization: Optional[str] = Header(None)):
+    token = token_from(authorization)
+    data = await wo("join-group", {"group_id": group_id}, token)
+    return {"join_status": data.get("join_status")}
+
+
+@api_router.get("/pages")
+async def pages(type: str = "liked_pages", x_user_id: Optional[str] = Header(None),
+                authorization: Optional[str] = Header(None)):
+    token = token_from(authorization)
+    if type not in ("liked_pages", "my_pages"):
+        raise HTTPException(400, "Jenis halaman tidak valid")
+    data = await wo("get-my-pages", {"type": type, "user_id": x_user_id, "limit": 50}, token)
+    return {"pages": [norm_page(pg) for pg in data.get("data") or [] if isinstance(pg, dict)]}
+
+
+@api_router.get("/pages/{page_id}")
+async def page(page_id: str, authorization: Optional[str] = Header(None)):
+    token = token_from(authorization)
+    data = await wo("get-page-data", {"page_id": page_id}, token)
+    return norm_page(data.get("page_data") or {})
+
+
+@api_router.get("/pages/{page_id}/posts")
+async def page_posts(page_id: str, after_post_id: Optional[str] = None, authorization: Optional[str] = Header(None)):
+    token = token_from(authorization)
+    data = await wo("posts", {"type": "get_page_posts", "id": page_id, "limit": 15, "after_post_id": after_post_id}, token)
+    return {"posts": [norm_post(p) for p in data.get("data") or [] if isinstance(p, dict)]}
+
+
+@api_router.post("/pages/{page_id}/like")
+async def like_page(page_id: str, authorization: Optional[str] = Header(None)):
+    token = token_from(authorization)
+    data = await wo("like-page", {"page_id": page_id}, token)
+    return {"like_status": data.get("like_status")}
+
+
+# ---------- search ----------
+@api_router.get("/search")
+async def search(q: str = Query(..., min_length=1), x_user_id: Optional[str] = Header(None),
+                 authorization: Optional[str] = Header(None)):
+    token = token_from(authorization)
+    data = await wo("search", {"search_key": q, "limit": 30}, token)
+    users = [norm_user(u) for u in data.get("users") or [] if isinstance(u, dict)]
+    # WoWonder searches posts per timeline, so search my own timeline and the matched users'.
+    timeline_ids = list(dict.fromkeys([x_user_id or ""] + [u["id"] for u in users[:5]]))
+
+    async def timeline_posts(uid: str) -> list:
+        if not uid:
+            return []
+        try:
+            pd = await wo("search_for_posts", {"search_query": q, "type": "user", "id": uid, "limit": 20}, token)
+            return [norm_post(p) for p in pd.get("data") or [] if isinstance(p, dict)]
+        except HTTPException:
+            return []
+
+    seen, posts = set(), []
+    for chunk in await asyncio.gather(*(timeline_posts(uid) for uid in timeline_ids)):
+        for p in chunk:
+            if p["id"] not in seen:
+                seen.add(p["id"])
+                posts.append(p)
+    return {
+        "users": users,
+        "groups": [norm_group(g) for g in data.get("groups") or [] if isinstance(g, dict)],
+        "pages": [norm_page(pg) for pg in data.get("pages") or [] if isinstance(pg, dict)],
+        "posts": posts,
+    }
+
+
+# ---------- profile edit / share ----------
+@api_router.post("/me")
+async def update_me(first_name: Optional[str] = Form(None), last_name: Optional[str] = Form(None),
+                    about: Optional[str] = Form(None), avatar: Optional[UploadFile] = File(None),
+                    cover: Optional[UploadFile] = File(None), authorization: Optional[str] = Header(None)):
+    token = token_from(authorization)
+    files = []
+    for field, f in (("avatar", avatar), ("cover", cover)):
+        if f:
+            files.append((field, (f.filename or f"{field}.jpg", await f.read(), f.content_type or "image/jpeg")))
+    await wo("update-user-data", {"first_name": first_name, "last_name": last_name, "about": about}, token,
+             files=files or None)
+    return {"ok": True}
+
+
+class ShareIn(BaseModel):
+    text: Optional[str] = None
+
+
+@api_router.post("/posts/{post_id}/share")
+async def share_post(post_id: str, body: ShareIn, x_user_id: Optional[str] = Header(None),
+                     authorization: Optional[str] = Header(None)):
+    token = token_from(authorization)
+    await wo("posts", {"type": "share_post_on_timeline", "id": post_id, "user_id": x_user_id, "text": body.text}, token)
+    return {"ok": True}
 
 
 app.include_router(api_router)
