@@ -2,12 +2,14 @@ import Ionicons from "@react-native-vector-icons/ionicons";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useState } from "react";
-import { FlatList, Pressable, Text, TextInput, View } from "react-native";
+import * as ImagePicker from "expo-image-picker";
+import { useRef, useState } from "react";
+import { FlatList, Keyboard, Modal, Pressable, Text, TextInput, View } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { api, Message, User } from "@/src/api";
+import { api, Message, upload, User } from "@/src/api";
+import { StickerPanel } from "@/src/components/sticker-panel";
 import { Avatar } from "@/src/components/avatar";
 import { EmptyState, ErrorState, LoadingState } from "@/src/components/state-views";
 import { useToast } from "@/src/components/toast";
@@ -24,6 +26,10 @@ export default function ChatRoom() {
   const qc = useQueryClient();
   const [text, setText] = useState("");
   const [pending, setPending] = useState<Message[]>([]);
+  const [stickers, setStickers] = useState(false);
+  const [viewer, setViewer] = useState<string | null>(null);
+  const listRef = useRef<FlatList<Message>>(null);
+  const toBottom = () => listRef.current?.scrollToOffset({ offset: 0, animated: true });
 
   const userQ = useQuery({ queryKey: ["user", id], queryFn: () => api<User>(`/users/${id}`), enabled: !name });
   const title = name || userQ.data?.name;
@@ -37,9 +43,10 @@ export default function ChatRoom() {
   const send = async () => {
     const body = text.trim();
     if (!body) return;
-    const temp: Message = { id: `tmp-${Date.now()}`, text: body, time: Math.floor(Date.now() / 1000), from_me: true, seen: false, media: "", has_attachment: false, story: null, pending: true };
+    const temp: Message = { id: `tmp-${Date.now()}`, text: body, time: Math.floor(Date.now() / 1000), from_me: true, seen: false, media: "", sticker: "", has_attachment: false, story: null, pending: true };
     setPending((p) => [...p, temp]);
     setText("");
+    toBottom();
     try {
       await api(`/chats/${id}/messages`, { method: "POST", body: { text: body, hash_id: temp.id } });
       await q.refetch();
@@ -50,6 +57,45 @@ export default function ChatRoom() {
     } finally {
       setPending((p) => p.filter((m) => m.id !== temp.id));
     }
+  };
+
+  const sendMedia = async (kind: "photo" | "sticker", value: string, file?: ImagePicker.ImagePickerAsset) => {
+    const temp: Message = {
+      id: `tmp-${Date.now()}`, text: "", time: Math.floor(Date.now() / 1000), from_me: true, seen: false,
+      media: kind === "photo" ? value : "", sticker: kind === "sticker" ? value : "", has_attachment: kind === "photo", story: null, pending: true,
+    };
+    setPending((p) => [...p, temp]);
+    toBottom();
+    try {
+      if (kind === "sticker") await upload(`/chats/${id}/media`, { gif: value, hash_id: temp.id });
+      else if (file) {
+        await upload(`/chats/${id}/media`, { hash_id: temp.id }, {
+          file: { uri: file.uri, name: file.fileName || "photo.jpg", mimeType: file.mimeType || "image/jpeg" },
+        });
+      }
+      await q.refetch();
+      qc.invalidateQueries({ queryKey: ["chats"] });
+    } catch (e: any) {
+      toast(e.message, "error");
+    } finally {
+      setPending((p) => p.filter((m) => m.id !== temp.id));
+    }
+  };
+
+  const pickPhoto = async (fromCamera: boolean) => {
+    setStickers(false);
+    if (fromCamera) {
+      const perm = await ImagePicker.getCameraPermissionsAsync();
+      let granted = perm.granted;
+      if (!granted && perm.canAskAgain) granted = (await ImagePicker.requestCameraPermissionsAsync()).granted;
+      if (!granted) {
+        toast("Izinkan kamera di Pengaturan untuk memotret", "error");
+        return;
+      }
+    }
+    const opts: ImagePicker.ImagePickerOptions = { mediaTypes: ["images"], quality: 0.8 };
+    const res = fromCamera ? await ImagePicker.launchCameraAsync(opts) : await ImagePicker.launchImageLibraryAsync(opts);
+    if (!res.canceled && res.assets[0]) sendMedia("photo", res.assets[0].uri, res.assets[0]);
   };
 
   // Newest first for the inverted list.
@@ -81,6 +127,7 @@ export default function ChatRoom() {
           </View>
         ) : (
           <FlatList
+            ref={listRef}
             testID="messages-list"
             inverted
             data={messages}
@@ -95,13 +142,25 @@ export default function ChatRoom() {
                     {item.story.thumbnail ? <Image source={{ uri: item.story.thumbnail }} style={styles.storyThumb} contentFit="cover" /> : null}
                   </View>
                 ) : null}
+                {item.sticker ? (
+                  <Image source={{ uri: item.sticker }} style={[styles.sticker, item.pending && { opacity: 0.6 }]} contentFit="contain" autoplay testID={`message-sticker-${item.id}`} />
+                ) : item.media && !item.text ? (
+                  <Pressable onPress={() => setViewer(item.media)} testID={`message-photo-${item.id}`}>
+                    <Image source={{ uri: item.media }} style={[styles.photo, item.pending && { opacity: 0.6 }]} contentFit="cover" transition={150} />
+                  </Pressable>
+                ) : (
                 <View style={[styles.bubble, item.from_me ? styles.mine : styles.theirs, item.pending && { opacity: 0.6 }]}>
-                  {item.media ? <Image source={{ uri: item.media }} style={styles.media} contentFit="cover" /> : null}
+                  {item.media ? (
+                    <Pressable onPress={() => setViewer(item.media)}>
+                      <Image source={{ uri: item.media }} style={styles.media} contentFit="cover" />
+                    </Pressable>
+                  ) : null}
                   {item.text ? <Text style={[styles.msgText, item.from_me && styles.mineText]}>{item.text}</Text> : null}
                   {!item.text && !item.media && item.has_attachment ? (
                     <Text style={[styles.msgText, item.from_me && styles.mineText]}>Lampiran (buka di situs)</Text>
                   ) : null}
                 </View>
+                )}
                 <Text style={styles.meta}>
                   {dayjs.unix(item.time).format("HH:mm")}
                   {item.from_me ? (item.pending ? " · mengirim" : item.seen ? " · dibaca" : "") : ""}
@@ -111,8 +170,19 @@ export default function ChatRoom() {
           />
         )}
 
-        <View style={[styles.inputBar, { paddingBottom: insets.bottom + 8 }]}>
+        <View style={[styles.inputBar, { paddingBottom: stickers ? 8 : insets.bottom + 8 }]}>
+          {!text.trim() && (
+            <>
+              <Pressable accessibilityLabel="Ambil foto" testID="chat-camera-button" onPress={() => pickPhoto(true)} style={styles.tool} hitSlop={4}>
+                <Ionicons name="camera" size={22} color={colors.brandPrimary} />
+              </Pressable>
+              <Pressable accessibilityLabel="Kirim foto dari galeri" testID="chat-photo-button" onPress={() => pickPhoto(false)} style={styles.tool} hitSlop={4}>
+                <Ionicons name="image-outline" size={24} color={colors.onSurface} />
+              </Pressable>
+            </>
+          )}
           <TextInput
+            onFocus={() => setStickers(false)}
             testID="chat-message-input"
             value={text}
             onChangeText={setText}
@@ -121,11 +191,37 @@ export default function ChatRoom() {
             style={styles.input}
             multiline
           />
+          <Pressable
+            testID="chat-sticker-button"
+            accessibilityLabel="Stiker"
+            onPress={() => {
+              Keyboard.dismiss();
+              setStickers((v) => !v);
+            }}
+            style={styles.tool}
+            hitSlop={4}
+          >
+            <Ionicons name={stickers ? "keypad-outline" : "happy-outline"} size={24} color={stickers ? colors.brandPrimary : colors.onSurface} />
+          </Pressable>
           <Pressable testID="chat-send-button" onPress={send} disabled={!text.trim()} style={[styles.send, !text.trim() && { opacity: 0.5 }]}>
             <Ionicons name="send" size={18} color={colors.onBrandPrimary} />
           </Pressable>
         </View>
+        {stickers && (
+          <View style={{ paddingBottom: insets.bottom }}>
+            <StickerPanel onPick={(url) => sendMedia("sticker", url)} />
+          </View>
+        )}
       </KeyboardAvoidingView>
+
+      <Modal visible={!!viewer} transparent animationType="fade" onRequestClose={() => setViewer(null)}>
+        <View style={styles.viewer} testID="chat-photo-viewer">
+          {viewer ? <Image source={{ uri: viewer }} style={styles.viewerImg} contentFit="contain" /> : null}
+          <Pressable testID="chat-photo-viewer-close" onPress={() => setViewer(null)} style={[styles.viewerClose, { top: insets.top + 8 }]} hitSlop={8}>
+            <Ionicons name="close" size={30} color="#FFFFFF" />
+          </Pressable>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -150,9 +246,15 @@ const useStyles = makeStyles((c) => ({
   storyRef: { marginBottom: 4, gap: 4 },
   storyLabel: { fontSize: 12, color: c.muted },
   storyThumb: { width: 96, height: 160, borderRadius: 12, backgroundColor: c.surfaceTertiary },
+  sticker: { width: 120, height: 120 },
+  photo: { width: 220, height: 260, borderRadius: 16, backgroundColor: c.surfaceTertiary },
+  tool: { width: 36, height: 44, alignItems: "center", justifyContent: "center" },
+  viewer: { flex: 1, backgroundColor: "#000000", alignItems: "center", justifyContent: "center" },
+  viewerImg: { width: "100%", height: "100%" },
+  viewerClose: { position: "absolute", right: 16, width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   media: { width: 200, height: 200, borderRadius: 12, marginBottom: 4 },
   meta: { fontSize: 11, color: c.muted, marginTop: 2, marginHorizontal: 6 },
-  inputBar: { flexDirection: "row", alignItems: "flex-end", gap: 8, paddingHorizontal: 12, paddingTop: 8, borderTopWidth: 1, borderTopColor: c.divider, backgroundColor: c.surface },
+  inputBar: { flexDirection: "row", alignItems: "flex-end", gap: 4, paddingHorizontal: 8, paddingTop: 8, borderTopWidth: 1, borderTopColor: c.divider, backgroundColor: c.surface },
   input: { flex: 1, minHeight: 44, maxHeight: 120, backgroundColor: c.surfaceSecondary, borderRadius: 22, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 12, fontSize: 15, color: c.onSurface },
   send: { width: 44, height: 44, borderRadius: 22, backgroundColor: c.brandPrimary, alignItems: "center", justifyContent: "center" },
 }));

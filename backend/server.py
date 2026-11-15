@@ -463,6 +463,7 @@ def norm_message(m: dict, me: str) -> dict:
         "from_me": str(m.get("from_id")) == me,
         "seen": str(m.get("seen")) not in ("0", ""),
         "media": media if re.search(r"\.(jpe?g|png|gif|webp)(\?|$)", media, re.I) else "",
+        "sticker": m.get("stickers") if ".gif" in str(m.get("stickers") or "") else "",
         "has_attachment": bool(media),
     }
 
@@ -490,6 +491,35 @@ async def chats(x_user_id: Optional[str] = Header(None), authorization: Optional
             "last_message": norm_message(last, x_user_id or "") if last else None,
         })
     return {"chats": out}
+
+
+STICKER_RE = re.compile(r"^https://fonts\.gstatic\.com/s/e/notoemoji/latest/[0-9a-f_]{4,40}/(128|512)\.gif$")
+MAX_CHAT_PHOTO = 15 * 1024 * 1024
+
+
+@api_router.post("/chats/{user_id}/media")
+async def send_media(user_id: str, file: Optional[UploadFile] = File(None), gif: Optional[str] = Form(None),
+                     hash_id: Optional[str] = Form(None), x_user_id: Optional[str] = Header(None),
+                     authorization: Optional[str] = Header(None)):
+    token = token_from(authorization)
+    if not file and not gif:
+        raise HTTPException(400, "Pilih foto atau stiker")
+    if gif and not STICKER_RE.match(gif):
+        raise HTTPException(400, "Stiker tidak valid")
+    files = None
+    if file:
+        ctype = file.content_type or "image/jpeg"
+        if not ctype.startswith("image/"):
+            raise HTTPException(400, "Hanya foto yang bisa dikirim")
+        content = await file.read()
+        if len(content) > MAX_CHAT_PHOTO:
+            raise HTTPException(400, "Foto terlalu besar (maks. 15 MB)")
+        files = [("file", (file.filename or "photo.jpg", content, ctype))]
+    data = await wo("send-message", {"user_id": user_id, "gif": gif,
+                                     "message_hash_id": hash_id or str(int(datetime.now(timezone.utc).timestamp() * 1000))},
+                    token, files=files)
+    msgs = data.get("message_data") or []
+    return norm_message(msgs[0], x_user_id or "") if msgs and isinstance(msgs[0], dict) else {"ok": True}
 
 
 @api_router.get("/chats/{user_id}/messages")

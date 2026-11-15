@@ -34,6 +34,8 @@
 - (2026-11) Record reel: a sheet with 15/30/60s camera recording (camera permission flow: explain, request, blocked with an Open Settings button) or a gallery pick (max 60s).
 - (2026-11) Reels Terpopuler: a strip at the top of Jelajah ranked by likes (GET /api/reels/popular, cached for 2 minutes); tapping a card plays that reel first in the Reels tab.
 
+- (2026-11) Chat photos and stickers: camera and gallery photos (max 15 MB), 20 animated Noto emoji stickers (light SVG previews in the picker, the GIF is sent), full-screen photo viewer, "Foto"/"Stiker" previews in the chat list.
+
 ## Backlog
 - P1: Reels / video playback in the feed, comment replies and likes, story replies, sending images in chat
 - P2: Create a group or page, privacy settings, blocking, Google login, push notifications (only if the user asks)

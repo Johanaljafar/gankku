@@ -1,0 +1,38 @@
+{
+  "summary": "Iteration 6: tested the chat photo and sticker messages feature on the REAL live site. Backend: 10/10 pytest passed (test_gankku_iter6.py). POST /api/chats/{id}/media returns 401 without auth. It returns 400 'Pilih foto atau stiker' when neither file nor gif is sent. It returns 400 'Stiker tidak valid' for a foreign host, a .png, http:// or a lookalike host, and 400 'Hanya foto yang bisa dikirim' for a text/plain file. One real photo upload (/tmp/st.jpg, a solid red 720x1280 JPEG) returned message 18 with a gankku.sbs media URL and sticker '', and it is persisted in GET messages. GET messages returns the sticker field (message 16 has a notoemoji gif). Message 17 has media and empty text. Frontend (375x667): chat-item-1 preview shows 'Anda: Foto'. The camera and gallery buttons show only when the input is empty: they are hidden after typing and come back after clearing. The sticker toggle opens sticker-panel with 20 options, and all 20 GIFs loaded. Focusing the input closes the panel, and toggling twice closes it too. Tapping sticker-option-12 showed a pending message-sticker-tmp-* bubble, then message-sticker-19 (120x120, transparent background, no bubble). message-photo-17 and message-photo-18 render as 220x260 images with 16px radius. Tapping one opens chat-photo-viewer full-screen, and chat-photo-viewer-close (44x44) closes it. No page errors. Deprecated packages detected: none.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/chats/{id}/media", "issue": "There is no upload size limit: await file.read() reads the whole upload into memory. The gif check is only a prefix/suffix match, so a path like notoemoji/../x.gif passes. That URL still points to fonts.gstatic.com, so the risk is low."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Chat room", "issues": [
+        "After sending a sticker or photo, the list does not scroll to the newest message (no scrollToOffset(0) on the inverted FlatList). In one run the list was already scrolled up (after opening and closing the photo viewer), and the new sticker was sent but stayed out of view behind the sticker panel. On a fresh load the bottom stays anchored when the panel opens.",
+        "The sticker panel loads 20 animated 512px GIFs at once, which uses a lot of data on mobile. Consider smaller renditions (e.g. a 128px webp) for the thumbnails.",
+        "Sticker options and the camera/gallery/sticker buttons have no accessibilityLabel."
+      ]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_gankku_iter6.py", "/app/test_reports/pytest/pytest_iter6.xml"],
+  "action_items": [
+    "Optional: call listRef.scrollToOffset({offset:0}) after send() and sendMedia() so the new message is visible.",
+    "Optional: add an upload size limit and a stricter gif URL regex (e.g. ^https://fonts.gstatic.com/s/e/notoemoji/latest/[0-9a-f_]+/512\\.gif$).",
+    "Optional: add accessibilityLabel to the sticker options and input-bar tool buttons."
+  ],
+  "critical_code_review_comments": [
+    "chat/[id].tsx: the optimistic pending bubble is removed in finally, and errors show a toast. This is correct.",
+    "The gallery picker does not request media library permission, which is fine on modern iOS/Android because the system picker needs none. Camera permission is handled correctly, including the canAskAgain fallback toast.",
+    "No deprecated packages found (expo-av, expo-barcode-scanner, expo-background-fetch are absent)."
+  ],
+  "updated_files": ["/app/backend/tests/test_gankku_iter6.py"],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "seed_data_creation": "Real messages written to the chat with user 1 (cannot be deleted on the live site): message 18 (photo, solid red JPEG, via API) and message 19 (thumbs-up sticker 1f44d, via UI).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Login gankku_tester/Tester#2026 (user 3). Env var is EXPO_PUBLIC_BACKEND_URL. The chat with user 1 now has message 16 (sticker 1f44b), 17 and 18 (red photos) and 19 (sticker 1f44d), so the last message preview is now 'Stiker'. Native file picker and camera cannot be automated on web. Use the 400 validation tests to avoid writes."
+}
