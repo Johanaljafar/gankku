@@ -1,0 +1,41 @@
+{
+  "summary": "Iteration 9 tested Events (Acara) and Funding (Penggalangan dana) against the live gankku.sbs site. Backend: 28/28 pytest passed. Covered: all 6 event list types plus invalid type -> 400; event 1 detail; missing event -> 404; event create validation (short name, short description, bad date, bad time, end before start, empty location); full event lifecycle (create with PNG cover -> detail -> my_events -> go/interest toggles both ways -> delete -> 404); funding/user_funding lists plus invalid type -> 400; fund 1 detail (recent_donations, show_fund url); missing fund -> 404; fund create validation (title, story, amount 0/abc, gif type, missing image -> 422); fund create -> detail -> delete -> 404. Frontend (390x844): Profile menu -> Acara/Penggalangan dana open /events and /funding. Event chips switch lists: Jelajahi is empty, Acara saya and Sudah lewat show event-card-1. Event detail renders. Event create: defaults are today+7 19:00/21:00, the masks work ('2027ab0415' -> 2027-04-15, '1830' -> 18:30), and every validation toast is correct. A real UI create redirected to /event/4. Hadir -> 'Akan hadir' and Tertarik toggles update the counts and match the server after reload. Delete needs two taps ('Ketuk lagi untuk menghapus'), then goes to /events. Funding: chips and fund-card-1 work. Fund detail shows progress, 0 donations and the empty text. Donasi sekarang opens https://gankku.sbs/show_fund/<hash> in a new tab. Fund create: validation toasts work in order. The image was picked through the web file chooser and the preview showed. The amount mask works ('1a5b0000x' -> 150000, Rp150.000). Create redirected to /fund/4, and two-tap delete returned to /funding with the toast 'Penggalangan dana dihapus'. All TEST events and funds (ids 2-4) were deleted. Seeded event 1 and fund 1 are unchanged. No page errors were seen. Deprecated packages: none (no expo-av, expo-barcode-scanner or expo-background-fetch).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/events", "issue": "The backend does not validate location. A blank location passes through to WoWonder, which returns the raw English text 'event_location (POST) is missing' (400). Add `if not location.strip(): raise HTTPException(400, 'Isi lokasi acara')` (server.py:862). The frontend already blocks this case."},
+      {"endpoint": "DELETE /api/funding/{id}", "issue": "Deleting a fund that does not exist returns {ok:true} with 200. WoWonder does not error, so the client cannot tell the delete failed. Low impact."},
+      {"endpoint": "POST /api/events/{id}/go|interest, DELETE /api/events/{id}", "issue": "WoWonder errors pass through in English ('event not found', 'You are not the event owner'). The rest of the UI is Indonesian, so these messages should be mapped."},
+      {"endpoint": "POST /api/funding", "issue": "The created fund is found by taking the first item of user_funding (limit 5) (server.py:986). This works now, but it can return the wrong fund if two creates happen at the same time. Matching by title is safer."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "/event/{id}", "issues": [
+        "Past events (for example event 1, 10 Jul 2026, listed under Sudah lewat) still show active Hadir/Tertarik buttons. Disable them or show a 'Acara telah berakhir' label.",
+        "Tertarik toggles without a toast, while Hadir shows 'Anda akan hadir'/'Batal hadir'. The feedback is inconsistent.",
+        "Avatar Pressables in going_users have no testID."
+      ]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_gankku_iter9_events_funding.py", "/app/test_reports/pytest/pytest_iter9.xml"],
+  "action_items": [
+    "LOW: Validate a blank location in POST /api/events and return an Indonesian message.",
+    "LOW: Map the English WoWonder errors for event go/interest/delete to Indonesian.",
+    "LOW (UX): Disable or relabel the Hadir/Tertarik buttons on past events. Add a toast for the Tertarik toggle."
+  ],
+  "critical_code_review_comments": [
+    "event_detail makes 4 parallel WoWonder calls each time it is opened (get_event_by_id, get-events going+interested, two attendee lists). This is acceptable, but going_count is capped by the limit of 50.",
+    "Event create's end>start check compares strings. This works because the dates are zero-padded ISO strings.",
+    "Defaults use the device clock (todayIso), while the server clock is Nov 2026. Fine for now."
+  ],
+  "updated_files": ["/app/backend/tests/test_gankku_iter9_events_funding.py"],
+  "success_rate": {"backend": "100% (28/28)", "frontend": "100% of tested flows"},
+  "seed_data_creation": "Created and then deleted: events 2, 3, 4 and funds 2, 3, 4 (all TEST-prefixed). Kept: event 1 and fund 1, both unchanged (0 going/interested, Rp0).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Use the web file chooser (page.expect_file_chooser on fund-image-picker) to drive expo-image-picker. After tapping profile-menu-button, wait about 1.2s for the sheet animation before clicking menu-events/menu-funding. The backend pytest.ini forces xdist -n 2. For prints use -n 0 -o addopts='' -s."
+}

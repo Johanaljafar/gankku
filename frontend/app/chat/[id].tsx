@@ -10,11 +10,22 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { api, Message, upload, User } from "@/src/api";
 import { StickerPanel } from "@/src/components/sticker-panel";
+import { SwipeToReply } from "@/src/components/swipe-to-reply";
+import { VoiceBubble } from "@/src/components/voice-bubble";
+import { MicBlockedBar, MicButton, RecordingBar, useVoiceRecorder } from "@/src/components/voice-recorder";
 import { Avatar } from "@/src/components/avatar";
 import { EmptyState, ErrorState, LoadingState } from "@/src/components/state-views";
 import { useToast } from "@/src/components/toast";
 import { makeStyles, useTheme } from "@/src/theme";
 import dayjs from "dayjs";
+
+function snippet(m: { text: string; media: string; sticker: string; audio?: string }) {
+  return m.text || (m.sticker ? "Stiker" : m.audio ? "Pesan suara" : m.media ? "Foto" : "Lampiran");
+}
+
+function quote(m: Message | null): Message["reply"] {
+  return m ? { id: m.id, text: m.text, from_me: m.from_me, media: m.media, sticker: m.sticker, audio: m.audio } : null;
+}
 
 export default function ChatRoom() {
   const { id, name, avatar } = useLocalSearchParams<{ id: string; name?: string; avatar?: string }>();
@@ -28,6 +39,7 @@ export default function ChatRoom() {
   const [pending, setPending] = useState<Message[]>([]);
   const [stickers, setStickers] = useState(false);
   const [viewer, setViewer] = useState<string | null>(null);
+  const [replyTo, setReplyTo] = useState<Message | null>(null);
   const listRef = useRef<FlatList<Message>>(null);
   const toBottom = () => listRef.current?.scrollToOffset({ offset: 0, animated: true });
 
@@ -43,12 +55,14 @@ export default function ChatRoom() {
   const send = async () => {
     const body = text.trim();
     if (!body) return;
-    const temp: Message = { id: `tmp-${Date.now()}`, text: body, time: Math.floor(Date.now() / 1000), from_me: true, seen: false, media: "", sticker: "", has_attachment: false, story: null, pending: true };
+    const temp: Message = { id: `tmp-${Date.now()}`, text: body, time: Math.floor(Date.now() / 1000), from_me: true, seen: false, media: "", sticker: "", audio: "", has_attachment: false, story: null, reply: quote(replyTo), pending: true };
+    const replyId = replyTo?.id;
+    setReplyTo(null);
     setPending((p) => [...p, temp]);
     setText("");
     toBottom();
     try {
-      await api(`/chats/${id}/messages`, { method: "POST", body: { text: body, hash_id: temp.id } });
+      await api(`/chats/${id}/messages`, { method: "POST", body: { text: body, hash_id: temp.id, reply_id: replyId } });
       await q.refetch();
       qc.invalidateQueries({ queryKey: ["chats"] });
     } catch (e: any) {
@@ -59,17 +73,23 @@ export default function ChatRoom() {
     }
   };
 
-  const sendMedia = async (kind: "photo" | "sticker", value: string, file?: ImagePicker.ImagePickerAsset) => {
+  const sendMedia = async (kind: "photo" | "sticker" | "voice", value: string, file?: ImagePicker.ImagePickerAsset, mime = "audio/mp4") => {
     const temp: Message = {
       id: `tmp-${Date.now()}`, text: "", time: Math.floor(Date.now() / 1000), from_me: true, seen: false,
-      media: kind === "photo" ? value : "", sticker: kind === "sticker" ? value : "", has_attachment: kind === "photo", story: null, pending: true,
+      media: kind === "photo" ? value : "", sticker: kind === "sticker" ? value : "", audio: kind === "voice" ? value : "",
+      has_attachment: kind !== "sticker", story: null, reply: quote(replyTo), pending: true,
     };
+    const fields: Record<string, string> = { hash_id: temp.id };
+    if (replyTo) fields.reply_id = replyTo.id;
+    setReplyTo(null);
     setPending((p) => [...p, temp]);
     toBottom();
     try {
-      if (kind === "sticker") await upload(`/chats/${id}/media`, { gif: value, hash_id: temp.id });
-      else if (file) {
-        await upload(`/chats/${id}/media`, { hash_id: temp.id }, {
+      if (kind === "sticker") await upload(`/chats/${id}/media`, { ...fields, gif: value });
+      else if (kind === "voice") {
+        await upload(`/chats/${id}/media`, fields, { file: { uri: value, name: mime === "audio/wav" ? "voice.wav" : "voice.m4a", mimeType: mime } });
+      } else if (file) {
+        await upload(`/chats/${id}/media`, fields, {
           file: { uri: file.uri, name: file.fileName || "photo.jpg", mimeType: file.mimeType || "image/jpeg" },
         });
       }
@@ -97,6 +117,8 @@ export default function ChatRoom() {
     const res = fromCamera ? await ImagePicker.launchCameraAsync(opts) : await ImagePicker.launchImageLibraryAsync(opts);
     if (!res.canceled && res.assets[0]) sendMedia("photo", res.assets[0].uri, res.assets[0]);
   };
+
+  const voice = useVoiceRecorder((uri, mime) => sendMedia("voice", uri, undefined, mime), (msg) => toast(msg, "error"));
 
   // Newest first for the inverted list.
   const messages = [...(q.data?.messages ?? []), ...pending].reverse();
@@ -135,14 +157,30 @@ export default function ChatRoom() {
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={styles.listContent}
             renderItem={({ item }) => (
-              <View style={[styles.msgRow, item.from_me ? styles.right : styles.left]} testID={`message-${item.id}`}>
+              <SwipeToReply onReply={() => !item.pending && setReplyTo(item)} testID={`message-swipe-${item.id}`}>
+              <Pressable
+                onLongPress={() => !item.pending && setReplyTo(item)}
+                delayLongPress={350}
+                style={[styles.msgRow, item.from_me ? styles.right : styles.left]}
+                testID={`message-${item.id}`}
+              >
+                {item.reply ? (
+                  <View style={[styles.quote, item.from_me && { alignSelf: "flex-end" }]} testID={`message-quote-${item.id}`}>
+                    <Text style={styles.quoteWho}>{item.reply.from_me ? "Membalas Anda" : `Membalas ${title || "teman"}`}</Text>
+                    <Text style={styles.quoteText} numberOfLines={2}>{snippet(item.reply)}</Text>
+                  </View>
+                ) : null}
                 {item.story ? (
                   <View style={[styles.storyRef, item.from_me && { alignItems: "flex-end" }]} testID={`message-story-${item.id}`}>
                     <Text style={styles.storyLabel}>{item.from_me ? "Anda membalas story" : "Membalas story Anda"}</Text>
                     {item.story.thumbnail ? <Image source={{ uri: item.story.thumbnail }} style={styles.storyThumb} contentFit="cover" /> : null}
                   </View>
                 ) : null}
-                {item.sticker ? (
+                {item.audio ? (
+                  <View style={item.pending && { opacity: 0.6 }}>
+                    <VoiceBubble uri={item.audio} mine={item.from_me} testID={`message-voice-${item.id}`} />
+                  </View>
+                ) : item.sticker ? (
                   <Image source={{ uri: item.sticker }} style={[styles.sticker, item.pending && { opacity: 0.6 }]} contentFit="contain" autoplay testID={`message-sticker-${item.id}`} />
                 ) : item.media && !item.text ? (
                   <Pressable onPress={() => setViewer(item.media)} testID={`message-photo-${item.id}`}>
@@ -156,6 +194,9 @@ export default function ChatRoom() {
                     </Pressable>
                   ) : null}
                   {item.text ? <Text style={[styles.msgText, item.from_me && styles.mineText]}>{item.text}</Text> : null}
+                  {!item.text && !item.media && !item.has_attachment ? (
+                    <Text style={[styles.msgText, item.from_me && styles.mineText, { fontStyle: "italic", opacity: 0.8 }]}>Pesan tidak didukung</Text>
+                  ) : null}
                   {!item.text && !item.media && item.has_attachment ? (
                     <Text style={[styles.msgText, item.from_me && styles.mineText]}>Lampiran (buka di situs)</Text>
                   ) : null}
@@ -165,12 +206,30 @@ export default function ChatRoom() {
                   {dayjs.unix(item.time).format("HH:mm")}
                   {item.from_me ? (item.pending ? " · mengirim" : item.seen ? " · dibaca" : "") : ""}
                 </Text>
-              </View>
+              </Pressable>
+              </SwipeToReply>
             )}
           />
         )}
 
+        {voice.blocked && <MicBlockedBar onClose={() => voice.setBlocked(false)} />}
+        {replyTo && (
+          <View style={styles.replyBar} testID="reply-preview">
+            <Ionicons name="arrow-undo" size={18} color={colors.brandPrimary} />
+            <View style={styles.flex}>
+              <Text style={styles.replyWho}>{replyTo.from_me ? "Membalas Anda" : `Membalas ${title || "teman"}`}</Text>
+              <Text style={styles.replySnippet} numberOfLines={1}>{snippet(replyTo)}</Text>
+            </View>
+            <Pressable testID="reply-cancel-button" onPress={() => setReplyTo(null)} hitSlop={8} style={styles.tool} accessibilityLabel="Batal membalas">
+              <Ionicons name="close" size={20} color={colors.muted} />
+            </Pressable>
+          </View>
+        )}
         <View style={[styles.inputBar, { paddingBottom: stickers ? 8 : insets.bottom + 8 }]}>
+          {voice.recording ? (
+            <RecordingBar durationMs={voice.durationMs} onCancel={voice.cancel} />
+          ) : (
+          <>
           {!text.trim() && (
             <>
               <Pressable accessibilityLabel="Ambil foto" testID="chat-camera-button" onPress={() => pickPhoto(true)} style={styles.tool} hitSlop={4}>
@@ -203,9 +262,15 @@ export default function ChatRoom() {
           >
             <Ionicons name={stickers ? "keypad-outline" : "happy-outline"} size={24} color={stickers ? colors.brandPrimary : colors.onSurface} />
           </Pressable>
+          </>
+          )}
+          {!text.trim() ? (
+            <MicButton recording={voice.recording} onStart={voice.start} onSend={voice.send} onCancel={voice.cancel} />
+          ) : (
           <Pressable testID="chat-send-button" onPress={send} disabled={!text.trim()} style={[styles.send, !text.trim() && { opacity: 0.5 }]}>
             <Ionicons name="send" size={18} color={colors.onBrandPrimary} />
           </Pressable>
+          )}
         </View>
         {stickers && (
           <View style={{ paddingBottom: insets.bottom }}>
@@ -247,6 +312,12 @@ const useStyles = makeStyles((c) => ({
   storyLabel: { fontSize: 12, color: c.muted },
   storyThumb: { width: 96, height: 160, borderRadius: 12, backgroundColor: c.surfaceTertiary },
   sticker: { width: 120, height: 120 },
+  quote: { borderLeftWidth: 3, borderLeftColor: c.brandPrimary, backgroundColor: c.surfaceSecondary, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6, marginBottom: 4, maxWidth: 240 },
+  quoteWho: { fontSize: 11, fontWeight: "700", color: c.brandPrimary },
+  quoteText: { fontSize: 13, color: c.muted, marginTop: 1 },
+  replyBar: { flexDirection: "row", alignItems: "center", gap: 10, paddingLeft: 14, paddingRight: 6, paddingVertical: 6, borderTopWidth: 1, borderTopColor: c.divider, backgroundColor: c.surfaceSecondary },
+  replyWho: { fontSize: 12, fontWeight: "700", color: c.brandPrimary },
+  replySnippet: { fontSize: 13, color: c.muted },
   photo: { width: 220, height: 260, borderRadius: 16, backgroundColor: c.surfaceTertiary },
   tool: { width: 36, height: 44, alignItems: "center", justifyContent: "center" },
   viewer: { flex: 1, backgroundColor: "#000000", alignItems: "center", justifyContent: "center" },

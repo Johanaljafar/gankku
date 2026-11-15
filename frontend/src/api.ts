@@ -127,6 +127,43 @@ export type Page = {
   category: string;
 };
 
+export type EventItem = {
+  id: string;
+  name: string;
+  location: string;
+  description: string;
+  start_date: string; // YYYY-MM-DD
+  start_time: string; // HH:MM
+  end_date: string;
+  end_time: string;
+  cover: string;
+  url: string;
+  is_owner: boolean;
+  is_going: boolean;
+  is_interested: boolean;
+  going_count: number;
+  interested_count: number;
+  host: User;
+  going_users?: User[];
+};
+
+export type Fund = {
+  id: string;
+  hashed_id: string;
+  title: string;
+  description: string;
+  amount: number;
+  raised: number;
+  percent: number;
+  donations: number;
+  image: string;
+  time: number;
+  url: string; // website page where donations are paid
+  is_owner: boolean;
+  user: User;
+  recent_donations?: { user: User; amount: number; time: number }[];
+};
+
 export type User = {
   id: string;
   username: string;
@@ -169,6 +206,8 @@ export type Message = {
   seen: boolean;
   media: string;
   sticker: string;
+  audio: string;
+  reply: { id: string; text: string; from_me: boolean; media: string; sticker: string; audio?: string } | null;
   has_attachment: boolean;
   story: { id: string; thumbnail: string } | null;
   pending?: boolean;

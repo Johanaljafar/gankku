@@ -1,0 +1,50 @@
+{
+  "summary": "Iteration 7: reply quotes, voice messages, account verification. Backend: 17/17 pytest passed (read-only plus validation, no writes). Frontend (390x844 web): chat/1 shows quotes on msgs 20/23 ('Membalas Anda / Stiker') and voice bubbles 21/22/23 with play/pause that works on web (pause icon, progress, timer 0:01). Long-press on msg 21 and swipe-right on msg 22 both open reply-preview ('Membalas diri sendiri / Pesan suara'), and reply-cancel closes it. Sent ONE text reply to msg 19 via UI: POST had reply_id=19 and returned 200, msg 24 kept its text plus reply{id:19}, the quote shows in the UI and was confirmed by a later GET. With empty input the mic replaces send, and tapping it on web shows the toast 'Pesan suara hanya tersedia di aplikasi HP'. Typing hides the mic and shows send. Verification: profile menu -> 'Verifikasi akun' -> /verification. Toasts 'Isi nama lengkap sesuai identitas' and 'Lengkapi foto identitas dan selfie' appear, gallery pick shows the ID preview, and back returns to /profile. No real verification was submitted. Code review of the native recorder found 2 HIGH bugs: slide-to-cancel actually sends, and a quick tap can start an orphan recording. Deprecated packages: none (expo-audio is used, not expo-av).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/chats/{id}/messages (norm_message reply)", "issue": "reply.media is the raw rp.media with no extension filter (server.py:468), and reply has no 'audio' field. A reply to a voice message will put the mp3 URL in reply.media, so the frontend snippet() shows 'Foto' instead of 'Pesan suara'. Apply the same audio/photo regex as the top-level message and add reply.audio."},
+      {"endpoint": "POST /api/chats/{id}/media (audio)", "issue": "Real recordings are AAC/M4A (RecordingPresets.HIGH_QUALITY) but are uploaded as voice.mp3 with audio/mpeg (server.py:532-533). Existing msgs 21-23 are real MP3s (ID3 header), so this path is untested with real recordings. AAC data under a .mp3 name/MIME may not play in iOS AVPlayer or Safari on the website. Verify on a device, or record with an mp3-compatible preset if the site allows."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Chat message bubble", "issue": "Msg 20 (text '', no media, no attachment, reply to 19) renders an empty tiny red pill under its quote. Skip the bubble when there is no text, media or attachment. Reference: app/chat/[id].tsx:190-200", "testID": "message-20", "priority": "LOW"},
+      {"component": "Reply labels", "issue": "Wording is inconsistent: the preview bar says 'Membalas diri sendiri' but the quote on the sent message says 'Membalas Anda' for the same own message. Reference: app/chat/[id].tsx:169,217", "testID": "reply-preview", "priority": "LOW"}
+    ],
+    "integration_issues": [
+      {"flow": "Reply to a voice message", "issue": "quote() (chat/[id].tsx:27) drops audio, and the backend reply has no audio field. The optimistic and persisted quote of a voice reply will show 'Foto' or 'Lampiran' instead of 'Pesan suara'.", "affected_testIDs": ["message-quote-<id>"]}
+    ],
+    "design_issues": [],
+    "react_native_issues": [
+      {"component": "MicButton slide-to-cancel", "issue": "HIGH: Pressable fires onPressOut once the finger leaves the press rect (DEFAULT_PRESS_RECT_OFFSETS left=20px). onPressOut calls voice.stop(true), which sends the recording before onTouchMove reaches the 90px cancel threshold. Sliding left to cancel therefore SENDS the message. Reference: src/components/voice-recorder.tsx:96-103"},
+      {"component": "useVoiceRecorder start/stop race", "issue": "HIGH: holding.current is checked only before the awaits setAudioModeAsync and prepareToRecordAsync. If the user releases during those awaits, stop() returns early (recording is still false), then record() starts anyway. The orphan recording keeps running and auto-sends at 60s. stop() also reads the stale 'recording' state instead of a ref. Reference: src/components/voice-recorder.tsx:50-64"},
+      {"component": "useVoiceRecorder auto-stop", "issue": "stop(true) is called during render (a side effect in render), which can fire more than once under StrictMode or concurrent rendering and risks a double send. Move it into a useEffect on state.durationMillis. Reference: src/components/voice-recorder.tsx:81"},
+      {"component": "Slide cancel double stop", "issue": "onTouchMove can call cancel() -> stop() several times before re-render, giving repeated recorder.stop() calls. Guard with a ref. Reference: src/components/voice-recorder.tsx:101-103"},
+      {"component": "VoiceBubble concurrent playback", "issue": "Several voice bubbles can play at once; starting one does not pause the others. Reference: src/components/voice-bubble.tsx:22-28"}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_gankku_iter7.py", "/app/test_reports/pytest/pytest_iter7.xml"],
+  "action_items": [
+    "HIGH: Fix slide-to-cancel. Give MicButton a large pressRetentionOffset (e.g. {left: 400, right: 60, top: 200, bottom: 60}) or use an RNGH Pan or LongPress gesture, so that leaving the button does not trigger onPressOut and send.",
+    "HIGH: In useVoiceRecorder.start, re-check holding.current after prepareToRecordAsync (release and return if false). Track the recording state in a ref (recordingRef) and use it in stop() and cancel().",
+    "Move the 60s auto-stop into useEffect(() => { if (recording && state.durationMillis >= MAX_MS) stop(true) }, [state.durationMillis]).",
+    "Backend norm_message reply: filter media with the photo regex and add 'audio' with the audio regex. Frontend quote() should include audio so voice replies show 'Pesan suara'.",
+    "Verify on a real device that AAC/M4A uploaded as voice.mp3 plays on iOS and on the website. Otherwise keep the real extension if WoWonder accepts m4a.",
+    "Hide the empty bubble for messages with no text, media or attachment (msg 20). Optionally unify the 'Membalas diri sendiri' and 'Membalas Anda' wording.",
+    "Optional: pause other VoiceBubbles when one starts playing."
+  ],
+  "critical_code_review_comments": [
+    "voice-recorder.tsx: the hold-to-record state machine depends on React state captured in closures plus async gaps. Use refs for recording, holding and stopping to avoid races.",
+    "Permission flow is correct: blocked -> MicBlockedBar with Linking.openSettings, first grant -> 'next press records'. MIN 0.8s and MAX 60s are implemented.",
+    "server.py is 805 lines (>700). Consider splitting chat, verification and story routers into modules.",
+    "Verification backend checks name (blank -> 400, missing -> 422), image MIME for both files and a 15MB limit, all before calling WoWonder. Good."
+  ],
+  "updated_files": ["/app/backend/tests/test_gankku_iter7.py"],
+  "success_rate": {"backend": "100% (17/17)", "frontend": "100% of web-testable flows (reply via long-press and swipe, cancel, text reply with quote, voice play/pause, mic web toast, verification validation); native recording not testable on web"},
+  "seed_data_creation": "Sent 1 real chat message to user 1 via UI: msg id 24 'TEST_iter7 balasan kutipan' (reply to 19). It cannot be deleted on WoWonder. No verification request was submitted.",
+  "retest_needed": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Login gankku_tester/Tester#2026 (user 3). Env var is EXPO_PUBLIC_BACKEND_URL. Chat with user 1 now ends with msg 24 (text reply to 19), so the chat-list preview shows its text, not 'Pesan suara'. Voice msgs are 21/22/23 (23 replies to 19); msg 20 is an empty-text reply to 19. The profile menu sheet animates in and needs about 1.5s before clicking menu-* items. Long-press on web works via mouse down, 700ms wait, mouse up. Swipe works by moving the mouse right in 10 steps of 10px. Never submit /verification with a name plus 2 valid images (that notifies the admin). Recording only works natively: verify the slide-cancel and quick-tap fixes on a device.",
+  "rca_of_issue": "Slide-to-cancel sends: RN Pressability moves to RESPONDER_ACTIVE_PRESS_OUT on LEAVE_PRESS_RECT (20px left offset) and calls onPressOut, which is wired to stop(true). The onTouchMove 90px check never wins. Orphan recording: start() awaits setAudioModeAsync and prepareToRecordAsync after the last holding check, so a release during those awaits is missed."
+}

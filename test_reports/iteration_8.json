@@ -1,0 +1,43 @@
+{
+  "summary": "Iteration 8 retest of the iteration 7 fixes. Backend: 22/22 pytest passed, read-only plus validation, no writes. reply now has an 'audio' key on every reply. Audio URLs never leak into reply.media. Msg 25 is a real RIFF/WAVE file and is reachable. Wrong-type upload returns 400. Frontend (390x844 web, all non-GET chat/verification calls blocked by a route guard, 0 writes were attempted): /chat/1 renders voice bubbles 21/22/23/25 (0:02). Only one plays at a time: starting 25 paused 21. Replay after the end works. Quotes on 20/23/24 show 'Membalas Anda / Stiker'. Msg 20 shows an italic 'Pesan tidak didukung' bubble instead of the empty pill. Long-press on voice 25 opens the reply preview 'Membalas Anda / Pesan suara'. Long-press on 24 shows its text. Swipe-right on voice 22 opens 'Membalas Anda / Pesan suara' and the row springs back to x=158. reply-cancel works. The web mic shows the toast 'Pesan suara hanya tersedia di aplikasi HP', mic is 44x44, and typing swaps mic for send. Verification: toasts 'Isi nama lengkap sesuai identitas' and 'Lengkapi foto identitas dan selfie' appear, all buttons are at least 44px tall, and back goes to /profile. Code review of voice-recorder.tsx: the 2 HIGH bugs and the MEDIUM bug from iteration 7 are fixed in logic. RNGH Pan uses minDistance(0) and shouldCancelWhenOutside(false). A cancelled ref guards slide-cancel. holding is re-checked after prepare. recordingRef is used. Auto-stop is in useEffect. MicButton stays mounted during recording. Remaining issues are minor: the audio mode leaks on a quick tap, start/stop have no error handling, and deprecated APIs are used (RNGH 3 builder API, Reanimated 4 runOnJS). Native recording itself cannot be tested on web. Deprecated packages: none (expo-audio is used, no expo-av).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/chats/{id}/media (Android audio)", "issue": "Carried over from iteration 7: Android AAC/M4A (audio/mp4, voice.m4a) is still renamed to voice.mp3 with audio/mpeg (server.py:533-535). It is unverified whether the AAC-in-.mp3 file plays on iOS and on the website. iOS WAV now keeps .wav, which is good."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Toast on verification", "issue": "The toast at the top overlaps the 'Nama lengkap' label and input while it is visible. Cosmetic only.", "testID": "verification-name-input", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": [
+      {"component": "useVoiceRecorder quick tap leaves recording audio mode", "issue": "MEDIUM: start() calls setAudioModeAsync({allowsRecording:true}) and prepareToRecordAsync(). If the finger was lifted, start() returns at line 70 but never resets allowsRecording:false, because finish() already returned early when recordingRef was false. On iOS the session stays in playAndRecord, so later VoiceBubble playback goes to the quiet earpiece until the next full recording. Reset the audio mode (and release the prepared recorder) in the early-return path. Reference: src/components/voice-recorder.tsx:68-70,80"},
+      {"component": "useVoiceRecorder error handling", "issue": "start() and finish() have no try/catch. If prepareToRecordAsync, record or stop throws, the promise rejection is unhandled. The user gets no toast, and the audio mode or recording state can get stuck. Wrap the calls and call onError. Reference: src/components/voice-recorder.tsx:51-91"},
+      {"component": "RNGH 3 builder API / Reanimated 4 runOnJS", "issue": "package.json has react-native-gesture-handler 3.3.0 and reanimated 4.7.1. Gesture.Pan() builder chains are deprecated in RNGH 3 (use usePanGesture), and runOnJS is deprecated in Reanimated 4 (use scheduleOnRN from react-native-worklets, or the runOnJS:true config). They still work for now. Reference: src/components/voice-recorder.tsx:121-128, src/components/swipe-to-reply.tsx:19-33"},
+      {"component": "Quick tap feedback", "issue": "LOW: a tap shorter than the prepare time silently does nothing (no 'Tahan tombol mikrofon untuk merekam' hint), because that hint only fires after a recording has started. Consider showing the hint when release happens before recording starts. Reference: src/components/voice-recorder.tsx:70,89"}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_gankku_iter8.py", "/app/test_reports/pytest/pytest_iter8.xml"],
+  "action_items": [
+    "MEDIUM: In useVoiceRecorder.start, when holding.current is false after prepareToRecordAsync, call setAudioModeAsync({allowsRecording:false, playsInSilentMode:true}) before returning (and release or stop the prepared recorder if needed).",
+    "Wrap start() and finish() in try/catch and call onError(...) so failures show a toast and the state is reset.",
+    "Optional: migrate Gesture.Pan() to usePanGesture and runOnJS to scheduleOnRN (RNGH 3 / Reanimated 4 deprecations) in voice-recorder.tsx and swipe-to-reply.tsx.",
+    "Verify on a real Android device that AAC uploaded as voice.mp3 plays on iOS and on the website.",
+    "Verify native hold-to-record on a device: hold sends, slide left 90px cancels, quick tap starts no recording, 60s auto-send."
+  ],
+  "critical_code_review_comments": [
+    "The iteration 7 HIGH fixes are correct in logic. The Pan gesture keeps tracking outside the button, and the cancelled ref stops onFinalize from sending after a slide-cancel. holding plus recordingRef close the orphan-recording race.",
+    "VoiceBubble's module-level stopCurrent keeps a reference to the last player even after unmount. Calling pause() on a released player after leaving the chat could throw on native. Clear it on unmount.",
+    "server.py is 810 lines (>700). Split it into routers.",
+    "The voice regex is duplicated 3 times in norm_message (server.py:463,468,469). Extract an AUDIO_RE constant."
+  ],
+  "updated_files": ["/app/backend/tests/test_gankku_iter8.py"],
+  "success_rate": {"backend": "100% (22/22)", "frontend": "100% of web-testable flows (voice render/play/exclusive/replay, quotes, unsupported-message label, long-press/swipe reply preview, mic web toast, verification validation)"},
+  "seed_data_creation": "None. No chat messages were sent and no verification was submitted. Writes were blocked by a Playwright route guard (0 attempted).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Login gankku_tester/Tester#2026 (user 3). Env var is EXPO_PUBLIC_BACKEND_URL (export it before pytest). Chat with user 1: 19 sticker, 20 empty reply to 19 ('Pesan tidak didukung'), 21/22 mp3 voice, 23 mp3 voice reply to 19, 24 text reply to 19, 25 wav voice. message-25 is a 220px bubble at x=158. Long-press at x+40 lands on the play button, so long-press at the bubble centre. Use page.route to abort POSTs on the real site.",
+  "rca_of_issue": "Audio mode leak: finish() runs while start() is still awaiting prepare. It returns early because recordingRef is false. start() then sees holding=false and returns without undoing setAudioModeAsync(allowsRecording:true)."
+}

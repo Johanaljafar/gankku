@@ -57,7 +57,13 @@
           "microphonePermission": "Rekam suara untuk video reel Anda"
         }
       ],
-      "expo-video"
+      "expo-video",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Rekam pesan suara untuk teman Anda"
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

@@ -42,7 +42,7 @@ export default function Chats() {
           refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { q.refetch(); }} tintColor={colors.brandPrimary} />}
           renderItem={({ item }) => {
             const last = item.last_message;
-            const preview = last ? (last.text || (last.sticker ? "Stiker" : last.media ? "Foto" : last.has_attachment ? "Lampiran" : "")) : "";
+            const preview = last ? (last.text || (last.sticker ? "Stiker" : last.audio ? "Pesan suara" : last.media ? "Foto" : last.has_attachment ? "Lampiran" : "")) : "";
             return (
               <Pressable
                 testID={`chat-item-${item.user.id}`}

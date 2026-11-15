@@ -42,6 +42,12 @@ ERROR_ID = {
     "group not found": "Grup tidak ditemukan",
     "page not found": "Halaman tidak ditemukan",
     "user not found": "Pengguna tidak ditemukan",
+    "event not found": "Acara tidak ditemukan",
+    "not the event owner": "Hanya penyelenggara yang bisa menghapus acara ini",
+    "fund not found": "Penggalangan dana tidak ditemukan",
+    "already verified": "Akun Anda sudah terverifikasi",
+    "already sent": "Permintaan verifikasi sudah dikirim, mohon tunggu",
+    "verification request already": "Permintaan verifikasi sudah dikirim, mohon tunggu",
 }
 
 
@@ -97,7 +103,7 @@ async def wo(endpoint: str, data: dict, token: Optional[str] = None, files=None)
             break
     if body is None:
         raise HTTPException(502, "Tidak dapat terhubung ke server Gankku")
-    if str(body.get("api_status")) != "200":
+    if str(body.get("api_status", body.get("status"))) != "200":  # get_event_by_id answers with "status"
         err = body.get("errors") or {}
         text = err.get("error_text") if isinstance(err, dict) else str(err)
         text = text or "Terjadi kesalahan"
@@ -455,7 +461,17 @@ def decrypt_message(text: Any, time: Any) -> str:
 def norm_message(m: dict, me: str) -> dict:
     media = m.get("media") or ""
     st = m.get("story") if isinstance(m.get("story"), dict) else None
+    rp = m.get("reply") if isinstance(m.get("reply"), dict) and m["reply"].get("id") else None
     return {
+        "audio": media if re.search(r"\.(mp3|m4a|wav|aac|ogg|webm)(\?|$)", media, re.I) else "",
+        "reply": {
+            "id": str(rp.get("id")),
+            "text": decrypt_message(rp.get("text"), rp.get("time")),
+            "from_me": str(rp.get("from_id")) == me,
+            "media": "" if re.search(r"\.(mp3|m4a|wav|aac|ogg|webm)(\?|$)", rp.get("media") or "", re.I) else rp.get("media") or "",
+            "audio": rp.get("media") if re.search(r"\.(mp3|m4a|wav|aac|ogg|webm)(\?|$)", rp.get("media") or "", re.I) else "",
+            "sticker": rp.get("stickers") if ".gif" in str(rp.get("stickers") or "") else "",
+        } if rp else None,
         "story": {"id": str(st.get("id") or ""), "thumbnail": st.get("thumbnail") or ""} if st else None,
         "id": str(m.get("id") or ""),
         "text": decrypt_message(m.get("text"), m.get("time")),
@@ -472,6 +488,7 @@ class MessageIn(BaseModel):
     text: str
     hash_id: Optional[str] = None
     story_id: Optional[str] = None
+    reply_id: Optional[str] = None
 
 
 @api_router.get("/chats")
@@ -499,7 +516,8 @@ MAX_CHAT_PHOTO = 15 * 1024 * 1024
 
 @api_router.post("/chats/{user_id}/media")
 async def send_media(user_id: str, file: Optional[UploadFile] = File(None), gif: Optional[str] = Form(None),
-                     hash_id: Optional[str] = Form(None), x_user_id: Optional[str] = Header(None),
+                     hash_id: Optional[str] = Form(None), reply_id: Optional[str] = Form(None),
+                     x_user_id: Optional[str] = Header(None),
                      authorization: Optional[str] = Header(None)):
     token = token_from(authorization)
     if not file and not gif:
@@ -509,13 +527,19 @@ async def send_media(user_id: str, file: Optional[UploadFile] = File(None), gif:
     files = None
     if file:
         ctype = file.content_type or "image/jpeg"
-        if not ctype.startswith("image/"):
-            raise HTTPException(400, "Hanya foto yang bisa dikirim")
+        if not (ctype.startswith("image/") or ctype.startswith("audio/")):
+            raise HTTPException(400, "Hanya foto atau pesan suara yang bisa dikirim")
         content = await file.read()
         if len(content) > MAX_CHAT_PHOTO:
-            raise HTTPException(400, "Foto terlalu besar (maks. 15 MB)")
-        files = [("file", (file.filename or "photo.jpg", content, ctype))]
-    data = await wo("send-message", {"user_id": user_id, "gif": gif,
+            raise HTTPException(400, "File terlalu besar (maks. 15 MB)")
+        # The site only accepts .mp3 for sounds; recorded AAC plays fine under that name.
+        is_wav = ctype in ("audio/wav", "audio/x-wav", "audio/wave") or (file.filename or "").lower().endswith(".wav")
+        if ctype.startswith("audio/"):
+            name, ctype = ("voice.wav", "audio/wav") if is_wav else ("voice.mp3", "audio/mpeg")
+        else:
+            name = file.filename or "photo.jpg"
+        files = [("file", (name, content, ctype))]
+    data = await wo("send-message", {"user_id": user_id, "gif": gif, "reply_id": reply_id,
                                      "message_hash_id": hash_id or str(int(datetime.now(timezone.utc).timestamp() * 1000))},
                     token, files=files)
     msgs = data.get("message_data") or []
@@ -542,7 +566,7 @@ async def send_message(user_id: str, body: MessageIn, x_user_id: Optional[str] =
         raise HTTPException(400, "Pesan tidak boleh kosong")
     data = await wo("send-message", {"user_id": user_id, "text": body.text,
                                      "message_hash_id": body.hash_id or str(int(datetime.now(timezone.utc).timestamp() * 1000)),
-                                     "story_id": body.story_id}, token)
+                                     "story_id": body.story_id, "reply_id": body.reply_id}, token)
     msgs = data.get("message_data") or []
     return norm_message(msgs[0], x_user_id or "") if msgs and isinstance(msgs[0], dict) else {"ok": True}
 
@@ -739,6 +763,238 @@ async def update_me(first_name: Optional[str] = Form(None), last_name: Optional[
             files.append((field, (f.filename or f"{field}.jpg", await f.read(), f.content_type or "image/jpeg")))
     await wo("update-user-data", {"first_name": first_name, "last_name": last_name, "about": about}, token,
              files=files or None)
+    return {"ok": True}
+
+
+@api_router.post("/verification")
+async def request_verification(name: str = Form(...), text: str = Form(""), passport: UploadFile = File(...),
+                               photo: UploadFile = File(...), authorization: Optional[str] = Header(None)):
+    token = token_from(authorization)
+    if not name.strip():
+        raise HTTPException(400, "Nama lengkap wajib diisi")
+    files = []
+    for field, f in (("passport", passport), ("photo", photo)):
+        ctype = f.content_type or "image/jpeg"
+        if not ctype.startswith("image/"):
+            raise HTTPException(400, "Dokumen harus berupa foto")
+        content = await f.read()
+        if len(content) > MAX_CHAT_PHOTO:
+            raise HTTPException(400, "Foto terlalu besar (maks. 15 MB)")
+        files.append((field, (f.filename or f"{field}.jpg", content, ctype)))
+    data = await wo("verification", {"name": name.strip(), "text": text.strip()}, token, files=files)
+    return {"ok": True, "message": "Permintaan verifikasi terkirim"}
+
+
+# ---------- events ----------
+EVENT_LISTS = ("events", "going", "interested", "invited", "my_events", "past")
+
+
+def iso_date(edit: Any, shown: Any) -> str:
+    """WoWonder lists dates in the site's date_style (m/d/y); the detail also has a Y-m-d copy."""
+    if edit:
+        return str(edit)
+    try:
+        return datetime.strptime(str(shown), "%m/%d/%y").strftime("%Y-%m-%d")
+    except ValueError:
+        return str(shown or "")
+
+
+def norm_event(e: dict, me: Optional[str]) -> dict:
+    return {
+        "id": str(e.get("id") or ""),
+        "name": clean_text(e.get("name")),
+        "location": clean_text(e.get("location")),
+        "description": clean_text(e.get("description")),
+        "start_date": iso_date(e.get("start_edit_date"), e.get("start_date")),
+        "start_time": str(e.get("start_time") or "")[:5],
+        "end_date": iso_date(e.get("end_edit_date"), e.get("end_date")),
+        "end_time": str(e.get("end_time") or "")[:5],
+        "cover": e.get("cover") or "",
+        "url": e.get("url") or f"{WOWONDER_URL}/events/{e.get('id')}/",
+        "is_owner": bool(me) and str(e.get("poster_id")) == str(me),
+        "is_going": bool(e.get("is_going")),
+        "is_interested": bool(e.get("is_interested")),
+        "going_count": to_int(e.get("going_count")),
+        "interested_count": to_int(e.get("interested_count")),
+        "host": norm_user(e.get("user_data")),
+    }
+
+
+def event_limits(n: int) -> dict:
+    return {"limit": n, "my_limit": n, "going_limit": n, "interested_limit": n, "invited_limit": n, "past_limit": n}
+
+
+@api_router.get("/events")
+async def events(type: str = "events", x_user_id: Optional[str] = Header(None), authorization: Optional[str] = Header(None)):
+    token = token_from(authorization)
+    if type not in EVENT_LISTS:
+        raise HTTPException(400, "Jenis acara tidak valid")
+    data = await wo("get-events", {"fetch": type, **event_limits(50)}, token)
+    return {"events": [norm_event(e, x_user_id) for e in data.get(type) or [] if isinstance(e, dict)]}
+
+
+@api_router.get("/events/{event_id}")
+async def event_detail(event_id: str, x_user_id: Optional[str] = Header(None), authorization: Optional[str] = Header(None)):
+    token = token_from(authorization)
+    data, mine, going, interested = await asyncio.gather(
+        wo("get_event_by_id", {"id": event_id}, token),
+        wo("get-events", {"fetch": "going,interested", **event_limits(50)}, token),
+        wo("events", {"type": "going", "event_id": event_id, "limit": 50}, token),
+        wo("events", {"type": "interested", "event_id": event_id, "limit": 50}, token),
+    )
+    e = data.get("event_data")
+    if not isinstance(e, dict) or not e:
+        raise HTTPException(404, "Acara tidak ditemukan")
+    ev = norm_event(e, x_user_id)
+    going_users = [norm_user(u) for u in going.get("data") or [] if isinstance(u, dict)]
+    interested_users = [norm_user(u) for u in interested.get("data") or [] if isinstance(u, dict)]
+    ev["is_going"] = any(str(x.get("id")) == event_id for x in mine.get("going") or []) or any(u["id"] == x_user_id for u in going_users)
+    ev["is_interested"] = any(str(x.get("id")) == event_id for x in mine.get("interested") or []) or any(u["id"] == x_user_id for u in interested_users)
+    ev["going_count"] = len(going_users)
+    ev["interested_count"] = len(interested_users)
+    ev["going_users"] = going_users[:12]
+    return ev
+
+
+@api_router.post("/events")
+async def create_event(name: str = Form(...), location: str = Form(...), description: str = Form(...),
+                       start_date: str = Form(...), start_time: str = Form(...), end_date: str = Form(...),
+                       end_time: str = Form(...), cover: Optional[UploadFile] = File(None),
+                       x_user_id: Optional[str] = Header(None), authorization: Optional[str] = Header(None)):
+    token = token_from(authorization)
+    name, description = name.strip(), description.strip()
+    if len(name) < 5:
+        raise HTTPException(400, "Nama acara minimal 5 karakter")
+    if len(description) < 10:
+        raise HTTPException(400, "Deskripsi minimal 10 karakter")
+    if not location.strip():
+        raise HTTPException(400, "Lokasi acara wajib diisi")
+    try:
+        start = datetime.strptime(f"{start_date} {start_time}", "%Y-%m-%d %H:%M")
+        end = datetime.strptime(f"{end_date} {end_time}", "%Y-%m-%d %H:%M")
+    except ValueError:
+        raise HTTPException(400, "Format tanggal/jam tidak valid")
+    if end <= start:
+        raise HTTPException(400, "Waktu selesai harus setelah waktu mulai")
+    files = None
+    if cover:
+        ctype = cover.content_type or "image/jpeg"
+        if not ctype.startswith("image/"):
+            raise HTTPException(400, "Sampul harus berupa foto")
+        files = [("event_cover", (cover.filename or "cover.jpg", await cover.read(), ctype))]
+    data = await wo("create-event", {
+        "event_name": name, "event_location": location.strip(), "event_description": description,
+        "event_start_date": start_date, "event_end_date": end_date,
+        "event_start_time": start_time, "event_end_time": end_time,
+    }, token, files=files)
+    return norm_event(data.get("data") or {"id": data.get("event_id")}, x_user_id)
+
+
+@api_router.post("/events/{event_id}/go")
+async def go_event(event_id: str, authorization: Optional[str] = Header(None)):
+    data = await wo("go-to-event", {"event_id": event_id}, token_from(authorization))
+    return {"is_going": data.get("go_status") == "going"}
+
+
+@api_router.post("/events/{event_id}/interest")
+async def interest_event(event_id: str, authorization: Optional[str] = Header(None)):
+    data = await wo("interest-event", {"event_id": event_id}, token_from(authorization))
+    return {"is_interested": data.get("interest_status") == "interested"}
+
+
+@api_router.delete("/events/{event_id}")
+async def delete_event(event_id: str, authorization: Optional[str] = Header(None)):
+    await wo("events", {"type": "delete", "event_id": event_id}, token_from(authorization))
+    return {"ok": True}
+
+
+# ---------- funding ----------
+def to_float(v: Any) -> float:
+    try:
+        return float(v or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def norm_fund(f: dict, me: Optional[str]) -> dict:
+    amount, raised = to_float(f.get("amount")), to_float(f.get("raised"))
+    return {
+        "id": str(f.get("id") or ""),
+        "hashed_id": f.get("hashed_id") or "",
+        "title": clean_text(f.get("title")),
+        "description": clean_text(f.get("description")),
+        "amount": amount,
+        "raised": raised,
+        "percent": min(100.0, round(raised * 100 / amount, 1)) if amount else 0.0,
+        "donations": to_int(f.get("all_donation")),
+        "image": f.get("image") or "",
+        "time": to_int(f.get("time")),
+        "url": f"{WOWONDER_URL}/show_fund/{f.get('hashed_id')}" if f.get("hashed_id") else WOWONDER_URL,
+        "is_owner": bool(me) and str(f.get("user_id")) == str(me),
+        "user": norm_user(f.get("user_data")),
+    }
+
+
+@api_router.get("/funding")
+async def funding(type: str = "funding", x_user_id: Optional[str] = Header(None), authorization: Optional[str] = Header(None)):
+    token = token_from(authorization)
+    if type not in ("funding", "user_funding"):
+        raise HTTPException(400, "Jenis penggalangan dana tidak valid")
+    data = await wo("funding", {"type": type, "user_id": x_user_id if type == "user_funding" else None, "limit": 50}, token)
+    return {"funding": [norm_fund(f, x_user_id) for f in data.get("data") or [] if isinstance(f, dict)]}
+
+
+@api_router.get("/funding/{fund_id}")
+async def fund_detail(fund_id: str, x_user_id: Optional[str] = Header(None), authorization: Optional[str] = Header(None)):
+    token = token_from(authorization)
+    try:
+        fund = (await wo("funding", {"type": "get_by_id", "fund_id": fund_id}, token)).get("data")
+    except HTTPException as exc:
+        if exc.status_code != 404:
+            raise
+        # get_by_id misses some funds on this site; fall back to the public list.
+        listed = (await wo("funding", {"type": "funding", "limit": 50}, token)).get("data") or []
+        fund = next((f for f in listed if isinstance(f, dict) and str(f.get("id")) == fund_id), None)
+    if not isinstance(fund, dict):
+        raise HTTPException(404, "Penggalangan dana tidak ditemukan")
+    out = norm_fund(fund, x_user_id)
+    try:
+        recent = (await wo("funding", {"type": "get_recent_donations", "fund_id": fund_id, "limit": 20}, token)).get("data") or []
+    except HTTPException:
+        recent = []
+    out["recent_donations"] = [
+        {"user": norm_user(d.get("user_data")), "amount": to_float(d.get("amount")), "time": to_int(d.get("time"))}
+        for d in recent if isinstance(d, dict)
+    ]
+    if not out["donations"]:
+        out["donations"] = len(out["recent_donations"])
+    return out
+
+
+@api_router.post("/funding")
+async def create_fund(title: str = Form(...), description: str = Form(...), amount: str = Form(...),
+                      image: UploadFile = File(...), x_user_id: Optional[str] = Header(None),
+                      authorization: Optional[str] = Header(None)):
+    token = token_from(authorization)
+    title, description = title.strip(), description.strip()
+    if len(title) < 5:
+        raise HTTPException(400, "Judul minimal 5 karakter")
+    if len(description) < 10:
+        raise HTTPException(400, "Cerita minimal 10 karakter")
+    if to_float(amount) <= 0:
+        raise HTTPException(400, "Target dana harus lebih dari 0")
+    ctype = image.content_type or "image/jpeg"
+    if ctype not in ("image/jpeg", "image/jpg", "image/png", "image/bmp"):
+        raise HTTPException(400, "Foto harus JPG atau PNG")
+    await wo("funding", {"type": "create", "title": title, "description": description, "amount": str(int(to_float(amount)))},
+             token, files=[("image", (image.filename or "fund.jpg", await image.read(), ctype))])
+    mine = (await wo("funding", {"type": "user_funding", "user_id": x_user_id, "limit": 5}, token)).get("data") or []
+    return norm_fund(mine[0], x_user_id) if mine and isinstance(mine[0], dict) else {"ok": True}
+
+
+@api_router.delete("/funding/{fund_id}")
+async def delete_fund(fund_id: str, authorization: Optional[str] = Header(None)):
+    await wo("funding", {"type": "delete", "id": fund_id}, token_from(authorization))
     return {"ok": True}
 
 

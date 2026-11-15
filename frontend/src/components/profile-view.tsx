@@ -239,7 +239,10 @@ export function ProfileView({ userId, isMe, topInset, bottomPad, onBack, onLogou
           <Animated.View entering={SlideInDown.duration(220)} style={[styles.sheet, { paddingBottom: insets.bottom + 16 }]} testID="profile-menu-sheet">
             <View style={styles.handle} />
             <MenuRow icon="people-outline" label="Grup & Halaman" testID="menu-communities" onPress={() => { setMenu(false); router.push("/communities"); }} />
+            <MenuRow icon="calendar-outline" label="Acara" testID="menu-events" onPress={() => { setMenu(false); router.push("/events"); }} />
+            <MenuRow icon="heart-outline" label="Penggalangan dana" testID="menu-funding" onPress={() => { setMenu(false); router.push("/funding"); }} />
             <MenuRow icon="paper-plane-outline" label="Pesan" testID="menu-chats" onPress={() => { setMenu(false); router.push("/chats"); }} />
+            <MenuRow icon="checkmark-circle-outline" label={user?.verified ? "Akun terverifikasi" : "Verifikasi akun"} testID="menu-verification" onPress={() => { setMenu(false); router.push("/verification"); }} />
             <MenuRow icon="bookmark-outline" label="Tersimpan" testID="menu-saved" onPress={() => { setMenu(false); setTab("saved"); }} />
             {onLogout && <MenuRow icon="log-out-outline" label="Keluar" testID="logout-button" danger onPress={() => { setMenu(false); onLogout(); }} />}
           </Animated.View>

@@ -36,6 +36,13 @@
 
 - (2026-11) Chat photos and stickers: camera and gallery photos (max 15 MB), 20 animated Noto emoji stickers (light SVG previews in the picker, the GIF is sent), full-screen photo viewer, "Foto"/"Stiker" previews in the chat list.
 
+- (2026-11) Chat replies: swipe right or long-press a message to quote it (reply_id). Voice messages: hold to record, slide or trash to cancel, max 60s; iOS records WAV, Android AAC; one player plays at a time. Account verification request (/verification: full name, note, ID photo, selfie) opened from the profile menu.
+
 ## Backlog
 - P1: Reels / video playback in the feed, comment replies and likes, story replies, sending images in chat
 - P2: Create a group or page, privacy settings, blocking, Google login, push notifications (only if the user asks)
+
+## Iteration 9 — Events & Funding (DONE)
+- Acara (Events): list with filters (Jelajahi/Akan hadir/Tertarik/Diundang/Acara saya/Sudah lewat), detail (Hadir/Tertarik toggles, attendees, share, owner delete), create form with cover. Backend /api/events*.
+- Penggalangan dana (Funding): list (Semua/Milik saya), detail with progress & recent donations, create with photo + target, owner delete. Donation payment opens website show_fund page (WoWonder API "pay" type credits without charging, so intentionally not used). Backend /api/funding*.
+- Entry: Profile menu → Acara / Penggalangan dana. Amounts shown as Rupiah (assumption).
