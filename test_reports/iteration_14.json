@@ -1,0 +1,56 @@
+{
+  "summary": "Tested Tulisan (blogs), polls, social embeds, hide post, sensitive blur and feed cursor on the backend (pytest 16/17 run passed, 1 skipped) and in the UI at 375x667. These work: the Reels/Tulisan switch, the Blog/Polling chips, the blog list and detail (title, cover, link blocks), the blog comment POST, the poll list (post 40 shows percentages), poll create validation (1 option blocked, max 6 options, remove option), creating and voting on a poll from Tulisan > Buat polling, the Tetap lihat reveal on SensitiveCover (forced by temporarily setting a cached result to true, then restored), moderation queue then result with real AI (non-gankku URLs are ignored), and feed pagination with the next cursor (19 posts, no duplicates). Instagram embeds show an iframe. CRITICAL BUGS: (1) YouTube links never embed, because WoWonder removes the URL from postText and stores it in postYoutube, which norm_post does not map. (2) Long links such as TikTok are shortened by the site inside <a>, so clean_text keeps the shortened display text and the TikTok embed uses a wrong video ID. (3) Hiding a post also hides it on the site, and Urungkan does not undo that, so the post stays gone from the feed. (4) Blog comment author and time are empty. (5) Reels have an empty video_thumb, so videos are never AI-moderated. No deprecated Expo packages found.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "POST /api/posts + norm_post (server.py:177-195)", "issue": "YouTube links: WoWonder removes the URL from postText and stores the id in postYoutube (seen live: postText='TEST_T1 raw ', postYoutube='dQw4w9WgXcQ'). norm_post ignores postYoutube, so text posts with YouTube watch or youtu.be links show no embed and lose the link. Fix: expose a 'youtube' field (or add https://www.youtube.com/watch?v=ID to text) and have post-card build the embed from it.", "priority": "CRITICAL"},
+      {"endpoint": "norm_post / clean_text (server.py:124-132, 179)", "issue": "For long URLs the site stores postText as <a href=FULL>shortened text with '....'</a>. clean_text drops the tag and keeps the shortened text. TikTok post 47 rendered iframe src player/v1/6718335390 instead of 6718335390845095173, and the feed shows the broken shortened URL. Orginaltext has the full URL. Fix: prefer Orginaltext, or swap each <a href> for its href before removing tags. This also affects Instagram and Facebook links that the site shortens.", "priority": "CRITICAL"},
+      {"endpoint": "POST/DELETE /api/posts/{id}/hide (server.py:384-401)", "issue": "hide_post also calls the site's wo('hide_post'), which hides the post on the site and cannot be undone. DELETE only removes the Mongo record. Verified: hid post 39 (rubyeyokoyama), tapped Urungkan, Mongo hidden_posts is empty, but post 39 is still missing from GET /api/feed. Fix: keep hiding local only (remove the site call) or add a real site unhide.", "priority": "HIGH"},
+      {"endpoint": "GET /api/blogs/{id}/comments (norm_comment server.py:208)", "issue": "Blog comments put the author in 'user_data' and the time in 'posted', not 'publisher'/'time'. The response has author.username='' and time=0, so the UI shows comments with no name and no time. Fix: in norm_comment, fall back to c.get('user_data') and c.get('posted').", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "POST /api/moderation/check", "issue": "No authentication, and cache-busting query strings (?x=random) count as new URLs. Anyone can trigger unlimited Gemini calls. Failed classifications (404, non-image) are never cached, so they are downloaded and retried on every request. Consider requiring auth, normalising URLs (drop the query), and caching failures with a TTL. Small race: IN_FLIGHT is cleared before the upsert."},
+      {"endpoint": "POST /api/polls/vote/{option_id}", "issue": "A second vote returns 400 with the English site text 'you have already voted' (not translated to Indonesian)."},
+      {"endpoint": "GET /api/blogs?offset=", "issue": "The frontend sends offset=<count of loaded items>, but the backend 'next' is the last article id, and WoWonder get-articles offset is likely id-based. Not verified live (only 4 articles, next=null). Make the frontend and backend agree."},
+      {"endpoint": "GET /api/reels", "issue": "Live reels have an empty video_thumb (posts 29 and 27). useSensitive([post.video_thumb]) then sends nothing, so reel and video blur never runs. The 'AI auto-blur for video' feature does nothing for current content."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "poll-create.tsx:41", "issue": "router.back() runs inside the try block. When there is no history (deep link or refresh), it throws after the poll was already created. The user sees a 'The action GO_BACK was not handled' error toast and a spinning button, and may submit again, creating a duplicate. Use router.canGoBack() ? router.back() : router.replace('/(tabs)/reels').", "testID": "poll-submit-button", "priority": "MEDIUM"},
+      {"component": "PostCard embeds", "issue": "post-embed is missing for YouTube posts, and the TikTok embed uses a wrong ID (caused by the backend issues above).", "testID": "post-embed-{id}", "priority": "HIGH"},
+      {"component": "blog/[id].tsx comments", "issue": "A new comment appears without an author name or time (backend norm_comment mapping).", "testID": "blog-comment-{id}", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [
+      {"flow": "Create poll -> back to Polling list", "issue": "Seen once: right after creating poll 51 from Tulisan > Buat polling, the list did not show poll-51 within about 8s. It appeared on the next visit. The invalidate and refetch may race with the site's feed. Consider adding the created poll to the query cache optimistically.", "affected_testIDs": ["polls-list", "poll-{id}"]},
+      {"flow": "Hide -> Urungkan", "issue": "The UI restores the card, but after a refresh the post is gone for good (site-level hide).", "affected_testIDs": ["menu-hide-option", "post-hidden-{id}", "post-unhide-{id}"]}
+    ],
+    "design_issues": [
+      {"screen": "Tulisan", "issues": ["writings-tab-blog and writings-tab-poll chips are 36px tall (below the 44px touch target)", "Tetap lihat reveal button is 40px tall (below 44px)"]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_gankku_iter14_writings_polls_mod.py", "/app/backend/tests/debug_iter14_raw_post.py", "/app/backend/tests/debug_iter14_blog_comment.py", "/app/test_reports/pytest/pytest_iter14.xml"],
+  "action_items": [
+    "Map postYoutube in norm_post and render a YouTube embed from it (currently YouTube links do not work at all)",
+    "Use Orginaltext (or the <a href> value) instead of postText's shortened link text, so TikTok, Instagram and Facebook URLs stay complete",
+    "Make hide local only (remove wo('hide_post')) or undo the site-level hide in DELETE /posts/{id}/hide; post 39 is now hidden on the site for gankku_tester and needs a manual unhide on gankku.sbs",
+    "norm_comment: fall back to user_data for the author and posted for the time (blog comments)",
+    "Reel moderation: reels have no video_thumb; create or derive a thumbnail (for example a backend ffmpeg frame or postFileThumb fallbacks) so videos can be classified",
+    "poll-create: use a canGoBack fallback instead of router.back() inside try",
+    "Protect /moderation/check (auth, normalise query strings, cache failures)",
+    "Translate 'you have already voted' to Indonesian; align blog pagination offset semantics; raise chip and reveal touch targets to 44px"
+  ],
+  "critical_code_review_comments": [
+    "server.py is 1270 lines; split blogs, polls and moderation routes into modules",
+    "explore.tsx still pages with the last post id instead of the new 'next' cursor; if every post on a page is hidden, paging stops",
+    "embeds.ts regexes are correct for full URLs (watch, shorts, youtu.be, tiktok /@u/video/ID, instagram p/reel/tv, facebook videos/reel/watch/fb.watch); the failures come from the backend text, not the parser",
+    "SensitiveCover / useSensitive: polls up to 5 times every 4s while results are pending; works as designed"
+  ],
+  "updated_files": ["/app/backend/tests/test_gankku_iter14_writings_polls_mod.py", "/app/backend/tests/debug_iter14_raw_post.py", "/app/backend/tests/debug_iter14_blog_comment.py"],
+  "success_rate": {"backend": "16/17 run passed (94%), 1 skipped; plus 4 critical mapping bugs found by inspecting live data", "frontend": "about 75% (switch, blogs, polls, poll create, sensitive cover, hide UI and pagination OK; YouTube and TikTok embeds, blog comment author and permanent hide fail)"},
+  "seed_data_creation": "Created and deleted TEST posts 43-51 (text, embed and poll posts). LEFTOVERS: (1) blog 1 comment id 1 'TEST_T1 komentar uji' (no delete API: wo blogs delete_comment returns 'type can not be empty'); (2) post 39 by rubyeyokoyama is now hidden on the site for gankku_tester because of the hide bug. media_moderation record for post 35's image was temporarily set to sensitive=true and restored to false.",
+  "retest_needed": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "gankku_tester (user 3) is intact; no failed logins this run. Poll 40 now shows Merah 50% (someone else voted). To test SensitiveCover, temporarily set media_moderation.sensitive=true for a feed image URL (for example post 35) and restore it afterwards. Reels have no video_thumb. Post 39 is hidden on the site for the tester.",
+  "rca_of_issue": "Embeds: debug_iter14_raw_post.py showed WoWonder new_post rewrites links. YouTube becomes postYoutube and is removed from the text; other URLs become an anchor with shortened text. Hide: wo('hide_post') writes Wo_HiddenPosts on the site, which the app's DELETE never reverses."
+}

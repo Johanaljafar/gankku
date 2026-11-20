@@ -24,8 +24,8 @@ export default function Feed() {
   const q = useInfiniteQuery({
     queryKey: ["feed"],
     initialPageParam: "",
-    queryFn: ({ pageParam }) => api<{ posts: Post[] }>(`/feed${pageParam ? `?after_post_id=${pageParam}` : ""}`),
-    getNextPageParam: (last) => (last.posts.length > 0 ? last.posts[last.posts.length - 1].id : undefined),
+    queryFn: ({ pageParam }) => api<{ posts: Post[]; next: string | null }>(`/feed${pageParam ? `?after_post_id=${pageParam}` : ""}`),
+    getNextPageParam: (last) => last.next ?? undefined,
   });
   const chatsQ = useQuery({ queryKey: ["chats"], queryFn: () => api<{ chats: Chat[] }>("/chats"), refetchInterval: 15000 });
   const unread = (chatsQ.data?.chats ?? []).reduce((n, c) => n + (c.unread > 0 ? 1 : 0), 0);

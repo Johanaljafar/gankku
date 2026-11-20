@@ -1,0 +1,36 @@
+{
+  "summary": "Retest of the iteration 14 bugs against the live gankku.sbs site. Backend: 9 of 10 tests passed and 1 was skipped (blog cursor: only 4 blogs, so there is no second page). FIX 1: a YouTube watch link becomes https://youtu.be/dQw4w9WgXcQ in both the create and feed responses, and the UI shows post-embed-{id} with the youtube.com/embed iframe playing. FIX 2: the full TikTok URL is kept and the embed src uses the full id. FIX 3: hide is app-only. The Urungkan button restores the card, a hidden post stays hidden after a reload, and DELETE brings it back. FIX 4: blog comments show the author and the time. FIX 5: .mp4 reel URLs are classified; the stored entries have category 'none' and none are marked failed. The moderation endpoint returns 401 without a Bearer token, and query-string variants collapse to one URL. A second vote returns 400 'Anda sudah memilih di polling ini'. Poll-create opened with no back history goes to /reels. Chips, buttons and the Urungkan button are 44px tall. Reels <-> Tulisan switching, blog detail and poll voting all work. NEW REGRESSION from FIX 2: post_text swaps every <a> for its href, so hashtags (and probably @mentions) now show as raw URLs, e.g. '#ai' -> 'https://gankku.sbs/hashtag/ai' (seen on posts 37 and 38). No deprecated Expo packages were found.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "norm_post/post_text (GET /api/feed, /api/polls, post detail)", "issue": "HREF_RE turns every anchor into its href. Hashtag anchors <a href='https://gankku.sbs/hashtag/ai' class='hash'>#ai</a> now show as 'https://gankku.sbs/hashtag/ai'. Mention anchors are probably affected the same way. Seen on feed posts 37 and 38.", "priority": "HIGH"}
+    ],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Reels", "issues": ["reel-sensitive-reveal is 42px tall, not 44px (reels.tsx:134)"]},
+      {"screen": "Poll create", "issues": ["With no back history, submitting goes to /reels in the Reels (video) mode. It should open Tulisan > Polling so the user sees the new poll."]},
+      {"screen": "Feed", "issues": ["The TikTok embed is 520px tall on a 667px screen and fills almost the whole viewport (maxHeight 520). A cap of about 440 may suit small phones better."]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_gankku_iter15_embed_hide_mod.py", "/app/backend/tests/helper_iter15_posts.py", "/app/test_reports/pytest/pytest_iter15.xml"],
+  "action_items": [
+    "post_text: replace an anchor with its href only for shortened link anchors (inner text not starting with # or @, or class not 'hash'/'mention'). Otherwise keep the inner text, so hashtags and mentions read '#ai' and '@user' again.",
+    "Raise reel-sensitive-reveal height from 42 to 44 (reels.tsx:134)",
+    "Optional: when poll-create has no back history, open the Tulisan > Polling section instead of plain /reels"
+  ],
+  "critical_code_review_comments": [
+    "server.py (1283 lines) is over the 700-line guideline. Split the routers (blogs, polls, posts, chat).",
+    "moderation.py: the IN_FLIGHT set is per process and asyncio.create_task results are not kept. This works now, but tasks can be garbage-collected; keep references in a set.",
+    "moderation.check only checks that the Bearer string is at least 20 characters. It never validates the token against the site, so any fake Bearer string passes."
+  ],
+  "updated_files": ["/app/backend/tests/test_gankku_iter15_embed_hide_mod.py", "/app/backend/tests/helper_iter15_posts.py"],
+  "success_rate": {"backend": "100% (9/9 executed, 1 skipped)", "frontend": "100% of the retested flows; 1 new backend text regression shows in the UI"},
+  "seed_data_creation": "Created TEST posts 59 (YouTube) and 60 (TikTok) and TEST polls 61 and 62, plus TEST posts and polls inside pytest. All were deleted by id; no TEST_T1 posts are left in the feed. Post 38 (another user) was hidden in the app during the UI test and then unhidden; it is back in the feed.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "UI testIDs: writings-tab-blog / writings-tab-poll (singular), reels-mode-writings, blog-card-{id}, blog-comment-{id}, poll-option-{optionId}, post-embed-{id}, post-menu-button-{id}, menu-hide-option, post-unhide-{id}. Only 4 blogs exist, so the blog cursor can't be tested. Poll vote counts on new polls sometimes rise from votes not made by the tester: poll 61 got a vote/15 call that this agent did not make, so another client may be active. Don't assert exact vote totals."
+}

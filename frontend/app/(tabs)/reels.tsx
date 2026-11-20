@@ -13,6 +13,10 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api, Post, upload } from "@/src/api";
 import { Avatar } from "@/src/components/avatar";
 import { ReelCreateSheet } from "@/src/components/reel-create-sheet";
+import { useSensitive } from "@/src/components/sensitive";
+import { WritingsView } from "@/src/components/writings-view";
+import { BlurView } from "expo-blur";
+import { useTheme } from "@/src/theme";
 import { useToast } from "@/src/components/toast";
 import { usesNativeTabs } from "@/src/navigation";
 
@@ -40,15 +44,18 @@ const ReelItem = memo(function ReelItem({ post, active, height, muted, onToggleM
   const player = useVideoPlayer(post.video, (p) => {
     p.loop = true;
   });
+  const flagged = useSensitive([post.video_thumb || post.video]);
+  const [revealed, setRevealed] = useState(false);
+  const covered = flagged && !revealed;
 
   useEffect(() => {
     player.muted = muted;
   }, [muted, player]);
 
   useEffect(() => {
-    if (active && !paused) player.play();
+    if (active && !paused && !covered) player.play();
     else player.pause();
-  }, [active, paused, player]);
+  }, [active, paused, covered, player]);
 
   useEffect(() => {
     if (!active) setPaused(false);
@@ -119,6 +126,17 @@ const ReelItem = memo(function ReelItem({ post, active, height, muted, onToggleM
         </Pressable>
       </View>
 
+      {covered && (
+        <BlurView intensity={95} tint="dark" style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0, alignItems: "center", justifyContent: "center", gap: 8, padding: 32 }} testID={`reel-sensitive-${post.id}`}>
+          <Ionicons name="eye-off-outline" size={40} color={WHITE} />
+          <Text style={{ color: WHITE, fontSize: 17, fontWeight: "700" }}>Konten sensitif</Text>
+          <Text style={{ color: WHITE, opacity: 0.85, fontSize: 13, textAlign: "center" }}>Video ini mungkin berisi konten yang tidak pantas.</Text>
+          <Pressable testID={`reel-sensitive-reveal-${post.id}`} onPress={() => setRevealed(true)} style={{ marginTop: 8, height: 44, paddingHorizontal: 22, borderRadius: 22, borderWidth: 1, borderColor: WHITE, justifyContent: "center" }}>
+            <Text style={{ color: WHITE, fontWeight: "700" }}>Tetap lihat</Text>
+          </Pressable>
+        </BlurView>
+      )}
+
       <View style={{ position: "absolute", left: 14, right: 72, bottom: bottomPad + 20, gap: 8 }}>
         <Pressable testID={`reel-author-${post.id}`} onPress={() => router.push(`/user/${post.author.id}`)} style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
           <Avatar uri={post.author.avatar} name={post.author.name} size={34} />
@@ -155,6 +173,8 @@ export default function Reels() {
   const [muted, setMuted] = useState(Platform.OS === "web");
   const [uploading, setUploading] = useState(false);
   const [sheet, setSheet] = useState(false);
+  const [mode, setMode] = useState<"reels" | "writings">("reels");
+  const { colors } = useTheme();
   const { start, t } = useLocalSearchParams<{ start?: string; t?: string }>();
   const listRef = useRef<FlatList<Post>>(null);
   const startQ = useQuery({ queryKey: ["post", start], queryFn: () => api<Post>(`/posts/${start}`), enabled: !!start });
@@ -209,6 +229,18 @@ export default function Reels() {
     }
   };
 
+  if (mode === "writings") {
+    return (
+      <View style={{ flex: 1, backgroundColor: colors.surface }} testID="reels-screen">
+        <View style={{ paddingTop: insets.top + 6, paddingHorizontal: 16, paddingBottom: 4, flexDirection: "row", alignItems: "center", gap: 18, backgroundColor: colors.surface }}>
+          <ModeTab label="Reels" active={false} color={colors.onSurface} onPress={() => setMode("reels")} testID="reels-mode-reels" />
+          <ModeTab label="Tulisan" active color={colors.onSurface} onPress={() => setMode("writings")} testID="reels-mode-writings" />
+        </View>
+        <WritingsView topInset={0} bottomInset={bottomChrome} />
+      </View>
+    );
+  }
+
   return (
     <View style={{ flex: 1, backgroundColor: BLACK }} testID="reels-screen" onLayout={(e) => setHeight(e.nativeEvent.layout.height)}>
       {q.isLoading || height === 0 ? (
@@ -259,12 +291,24 @@ export default function Reels() {
       )}
 
       <View style={{ position: "absolute", left: 16, right: 8, top: insets.top + 6, flexDirection: "row", alignItems: "center" }} pointerEvents="box-none">
-        <Text style={{ color: WHITE, fontSize: 22, fontWeight: "800", flex: 1 }}>Reels</Text>
+        <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 18 }}>
+          <ModeTab label="Reels" active color={WHITE} onPress={() => setMode("reels")} testID="reels-mode-reels" />
+          <ModeTab label="Tulisan" active={false} color={WHITE} onPress={() => setMode("writings")} testID="reels-mode-writings" />
+        </View>
         <Pressable testID="reels-upload-button" onPress={uploadReel} disabled={uploading} style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }} hitSlop={4}>
           {uploading ? <ActivityIndicator color={WHITE} /> : <Ionicons name="camera-outline" size={28} color={WHITE} />}
         </Pressable>
       </View>
       <ReelCreateSheet visible={sheet} onClose={() => setSheet(false)} onPicked={uploadAsset} />
     </View>
+  );
+}
+
+function ModeTab({ label, active, color, onPress, testID }: { label: string; active: boolean; color: string; onPress: () => void; testID: string }) {
+  return (
+    <Pressable testID={testID} onPress={onPress} hitSlop={8} style={{ minHeight: 44, justifyContent: "center" }}>
+      <Text style={{ color, opacity: active ? 1 : 0.55, fontSize: 22, fontWeight: "800" }}>{label}</Text>
+      <View style={{ height: 3, borderRadius: 2, marginTop: 2, backgroundColor: active ? color : "transparent" }} />
+    </Pressable>
   );
 }

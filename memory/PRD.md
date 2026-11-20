@@ -57,3 +57,9 @@
 ## Iteration 12-13 — Delete account (DONE)
 - Profile menu → "Hapus akun" → /delete-account: list of data lost, confirm checkbox, password. Backend /api/auth/delete-account verifies password via WoWonder auth (user_id must match) and deletes through that verified session (WoWonder delete-user doesn't check password itself).
 - Failed-login limiter (3 per username / 4 global per 10 min) protects against the site's per-IP lockout; site lockout message translated.
+
+## Iteration 14 — Tulisan (Blog + Polling), social embeds, hide & sensitive blur
+- Reels tab header: "Reels | Tulisan" switch. Tulisan = Blog articles (gankku.sbs blogs, detail with native blocks + comments) and Polling (from feed; vote; create at /poll-create).
+- YouTube/TikTok/Instagram/Facebook links auto-play muted (WebView on native, iframe on web) in blog articles and text posts.
+- Post menu "Sembunyikan postingan" (Mongo hidden_posts per user + WoWonder hide_post), filtered from feed/reels/polls.
+- AI sensitive blur: /api/moderation/check (Gemini 3 Flash vision, Emergent LLM key, cached in Mongo media_moderation); feed images & reels blurred with "Tetap lihat".

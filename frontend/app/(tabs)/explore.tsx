@@ -23,8 +23,8 @@ export default function Explore() {
   const q = useInfiniteQuery({
     queryKey: ["explore"],
     initialPageParam: "",
-    queryFn: ({ pageParam }) => api<{ posts: Post[] }>(`/feed?limit=30${pageParam ? `&after_post_id=${pageParam}` : ""}`),
-    getNextPageParam: (last) => (last.posts.length > 0 ? last.posts[last.posts.length - 1].id : undefined),
+    queryFn: ({ pageParam }) => api<{ posts: Post[]; next: string | null }>(`/feed?limit=30${pageParam ? `&after_post_id=${pageParam}` : ""}`),
+    getNextPageParam: (last) => last.next ?? undefined,
   });
   const all = q.data?.pages.flatMap((p) => p.posts) ?? [];
   // Photos first, like an explore grid; text posts follow.

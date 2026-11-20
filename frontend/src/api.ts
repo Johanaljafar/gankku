@@ -194,6 +194,30 @@ export type Post = {
   is_saved: boolean;
   video: string;
   video_thumb: string;
+  poll: Poll | null;
+};
+
+export type Poll = { options: { id: string; text: string; votes: number; percent: number }[]; total: number; voted_id: string };
+
+export type BlogBlock =
+  | { type: "text"; text: string }
+  | { type: "heading"; text: string }
+  | { type: "image"; url: string }
+  | { type: "link"; url: string };
+
+export type Blog = {
+  id: string;
+  title: string;
+  description: string;
+  thumbnail: string;
+  category: string;
+  views: number;
+  posted: string;
+  time: number;
+  url: string;
+  author: User;
+  blocks?: BlogBlock[];
+  tags?: string[];
 };
 
 export type Comment = { id: string; text: string; time: number; author: User };

@@ -22,6 +22,8 @@ from fastapi import APIRouter, FastAPI, File, Form, Header, HTTPException, Query
 from pydantic import BaseModel
 from starlette.middleware.cors import CORSMiddleware
 
+from moderation import db as mod_db, router as moderation_router
+
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
 
@@ -50,6 +52,7 @@ ERROR_ID = {
     "already sent": "Permintaan verifikasi sudah dikirim, mohon tunggu",
     "verification request already": "Permintaan verifikasi sudah dikirim, mohon tunggu",
     "too many login attempts": "Terlalu banyak percobaan masuk. Coba lagi dalam 10 menit",
+    "already voted": "Anda sudah memilih di polling ini",
 }
 
 
@@ -174,7 +177,7 @@ def norm_post(p: dict) -> dict:
     is_reacted = bool(reaction.get("is_reacted")) if reaction else bool(p.get("is_liked"))
     return {
         "id": str(p.get("post_id") or p.get("id") or ""),
-        "text": clean_text(p.get("postText") or p.get("Orginaltext")),
+        "text": post_text(p),
         "images": images,
         "time": to_int(p.get("time")),
         "time_text": p.get("post_time") or "",
@@ -188,15 +191,41 @@ def norm_post(p: dict) -> dict:
         "is_saved": bool(p.get("is_post_saved")),
         "video": pf if re.search(r"\.(mp4|mov|webm|m4v)(\?|$)", pf, re.I) else "",
         "video_thumb": p.get("postFileThumb") or "",
+        "poll": norm_poll(p.get("options"), p.get("voted_id")),
     }
+
+
+def norm_poll(options: Any, voted_id: Any = None) -> Optional[dict]:
+    if not isinstance(options, list) or not options:
+        return None
+    opts = [
+        {"id": str(o.get("id")), "text": clean_text(o.get("text")), "votes": to_int(o.get("option_votes")),
+         "percent": to_int(o.get("percentage_num"))}
+        for o in options if isinstance(o, dict)
+    ]
+    return {"options": opts, "total": sum(o["votes"] for o in opts), "voted_id": str(voted_id) if voted_id and str(voted_id) != "0" else ""}
+
+
+HREF_RE = re.compile(r"<a[^>]*?href=[\"']([^\"']+)[\"'][^>]*>(.*?)</a>", re.I | re.S)
+
+
+def post_text(p: dict) -> str:
+    """The site shortens long links ("....") in the visible text and moves YouTube links to postYoutube."""
+    raw = str(p.get("postText") or p.get("Orginaltext") or "")
+    # Only real links get their full URL back; hashtag and mention links keep their visible text.
+    text = clean_text(HREF_RE.sub(lambda m: m.group(1) if re.match(r"\s*https?://|.*\.\.\.", TAG_RE.sub("", m.group(2))) else m.group(0), raw))
+    yt = str(p.get("postYoutube") or "").strip()
+    if yt and yt not in text:
+        text = f"{text}\nhttps://youtu.be/{yt}".strip()
+    return text
 
 
 def norm_comment(c: dict) -> dict:
     return {
         "id": str(c.get("id") or ""),
         "text": clean_text(c.get("Orginaltext") or c.get("text")),
-        "time": to_int(c.get("time")),
-        "author": norm_user(c.get("publisher")),
+        "time": to_int(c.get("time") or c.get("posted")),
+        "author": norm_user(c.get("publisher") or c.get("user_data")),
     }
 
 
@@ -351,10 +380,179 @@ async def logout(authorization: Optional[str] = Header(None)):
 
 @api_router.get("/feed")
 async def feed(after_post_id: Optional[str] = None, limit: int = Query(15, ge=1, le=50),
-               authorization: Optional[str] = Header(None)):
+               x_user_id: Optional[str] = Header(None), authorization: Optional[str] = Header(None)):
     token = token_from(authorization)
-    data = await wo("posts", {"type": "get_news_feed", "limit": limit, "after_post_id": after_post_id}, token)
-    return {"posts": [norm_post(p) for p in data.get("data") or [] if isinstance(p, dict)]}
+    data, hidden = await asyncio.gather(
+        wo("posts", {"type": "get_news_feed", "limit": limit, "after_post_id": after_post_id}, token), hidden_ids(x_user_id))
+    raw = [p for p in data.get("data") or [] if isinstance(p, dict)]
+    # Pagination cursor comes from the raw page so hiding posts never stalls "load more".
+    return {"posts": [p for p in map(norm_post, raw) if p["id"] not in hidden],
+            "next": str(raw[-1].get("post_id") or raw[-1].get("id")) if raw else None}
+
+
+async def hidden_ids(user_id: Optional[str]) -> set:
+    if not user_id:
+        return set()
+    return {d["post_id"] async for d in mod_db.hidden_posts.find({"user_id": user_id}, {"_id": 0, "post_id": 1})}
+
+
+@api_router.post("/posts/{post_id}/hide")
+async def hide_post(post_id: str, x_user_id: Optional[str] = Header(None), authorization: Optional[str] = Header(None)):
+    token_from(authorization)
+    if not x_user_id:
+        raise HTTPException(401, "Silakan masuk lagi")
+    await mod_db.hidden_posts.update_one({"user_id": x_user_id, "post_id": post_id},
+                                         {"$set": {"user_id": x_user_id, "post_id": post_id, "at": datetime.now(timezone.utc)}}, upsert=True)
+    # Kept in the app only: the site's hide_post can't be undone, which would break "Urungkan".
+    return {"ok": True}
+
+
+@api_router.delete("/posts/{post_id}/hide")
+async def unhide_post(post_id: str, x_user_id: Optional[str] = Header(None), authorization: Optional[str] = Header(None)):
+    token_from(authorization)
+    await mod_db.hidden_posts.delete_one({"user_id": x_user_id, "post_id": post_id})
+    return {"ok": True}
+
+
+# ---------- polls ----------
+class PollIn(BaseModel):
+    question: str
+    options: list[str]
+
+
+@api_router.get("/polls")
+async def polls(x_user_id: Optional[str] = Header(None), authorization: Optional[str] = Header(None)):
+    """WoWonder has no poll-only listing, so recent feed posts are filtered for polls."""
+    token = token_from(authorization)
+    data, hidden = await asyncio.gather(wo("posts", {"type": "get_news_feed", "limit": 50}, token), hidden_ids(x_user_id))
+    items = [norm_post(p) for p in data.get("data") or [] if isinstance(p, dict)]
+    return {"polls": [p for p in items if p["poll"] and p["id"] not in hidden]}
+
+
+@api_router.post("/polls")
+async def create_poll(body: PollIn, authorization: Optional[str] = Header(None)):
+    token = token_from(authorization)
+    question = body.question.strip()
+    options = [o.strip() for o in body.options if o.strip()]
+    if len(question) < 3:
+        raise HTTPException(400, "Tulis pertanyaan polling")
+    if len(options) < 2:
+        raise HTTPException(400, "Polling butuh minimal 2 pilihan")
+    if len(options) > 6 or len({o.lower() for o in options}) != len(options):
+        raise HTTPException(400, "Maksimal 6 pilihan dan tidak boleh sama")
+    data = await wo("new_post", {"postText": question, "postPrivacy": "0", "answer[]": options}, token)
+    post = data.get("post_data")
+    return norm_post(post) if isinstance(post, dict) else {"ok": True}
+
+
+@api_router.post("/polls/vote/{option_id}")
+async def vote_poll(option_id: str, authorization: Optional[str] = Header(None)):
+    data = await wo("vote_up", {"id": option_id}, token_from(authorization))
+    return norm_poll(data.get("votes"), option_id)
+
+
+# ---------- blogs ----------
+def norm_blog(b: dict) -> dict:
+    author = b.get("author") if isinstance(b.get("author"), dict) else {}
+    return {
+        "id": str(b.get("id") or ""),
+        "title": clean_text(b.get("title")),
+        "description": clean_text(b.get("description")),
+        "thumbnail": b.get("thumbnail") or "",
+        "category": b.get("category_name") or b.get("category") or "",
+        "views": to_int(b.get("view")),
+        "posted": b.get("posted") or "",
+        "time": to_int(b.get("posted_time") or b.get("time")),
+        "url": b.get("url") or "",
+        "author": norm_user(author),
+    }
+
+
+IMG_RE = re.compile(r"<img[^>]*?src=[\"']([^\"']+)[\"'][^>]*>", re.I)
+IFRAME_RE = re.compile(r"<iframe[^>]*?src=[\"']([^\"']+)[\"'][^>]*>.*?(</iframe>)?", re.I | re.S)
+LINK_RE = re.compile(r"<a[^>]*?href=[\"']([^\"']+)[\"'][^>]*>(.*?)</a>", re.I | re.S)
+
+
+def blog_blocks(content: str) -> list[dict]:
+    """Article HTML -> simple blocks the app renders natively: text, heading, image, link (embeddable URLs)."""
+    s = html.unescape(html.unescape(content or ""))
+    s = IFRAME_RE.sub(lambda m: f"\n[[link:{m.group(1)}]]\n", s)
+    s = IMG_RE.sub(lambda m: f"\n[[img:{m.group(1)}]]\n", s)
+    # Keep anchor text, and surface the URL on its own line so the app can embed social videos.
+    s = LINK_RE.sub(lambda m: f"{m.group(2)}\n[[link:{m.group(1)}]]\n", s)
+    s = re.sub(r"<h[1-6][^>]*>(.*?)</h[1-6]>", lambda m: f"\n[[h:{m.group(1)}]]\n", s, flags=re.I | re.S)
+    s = re.sub(r"<(br|/p|/div|/li|/blockquote)[^>]*>", "\n", s, flags=re.I)
+    s = re.sub(r"<li[^>]*>", "• ", s, flags=re.I)
+    s = re.sub(r"<[^>]+>", "", s)
+    blocks: list[dict] = []
+    for raw in s.split("\n"):
+        line = html.unescape(raw).strip()
+        if not line:
+            continue
+        m = re.fullmatch(r"\[\[(img|link|h):(.*)\]\]", line, re.S)
+        if m:
+            kind, val = m.group(1), m.group(2).strip()
+            if kind == "img":
+                blocks.append({"type": "image", "url": val if val.startswith("http") else f"{WOWONDER_URL}/{val.lstrip('/')}"})
+            elif kind == "link" and val.startswith("http"):
+                blocks.append({"type": "link", "url": val})
+            elif kind == "h" and re.sub(r"<[^>]+>", "", val).strip():
+                blocks.append({"type": "heading", "text": re.sub(r"<[^>]+>", "", val).strip()})
+            continue
+        for part in re.split(r"(https?://\S+)", line):
+            part = part.strip()
+            if not part:
+                continue
+            if re.fullmatch(r"https?://\S+", part):
+                blocks.append({"type": "link", "url": part})
+            else:
+                blocks.append({"type": "text", "text": part})
+    return blocks
+
+
+@api_router.get("/blogs")
+async def blogs(offset: int = 0, authorization: Optional[str] = Header(None)):
+    token = token_from(authorization)
+    data = await wo("get-articles", {"limit": 20, "offset": offset or None}, token)  # offset = last article id seen
+    raw = [b for b in data.get("articles") or [] if isinstance(b, dict)]
+    return {"blogs": [norm_blog(b) for b in raw], "next": str(raw[-1].get("id")) if len(raw) >= 20 else None}
+
+
+@api_router.get("/blogs/{blog_id}")
+async def blog_detail(blog_id: str, authorization: Optional[str] = Header(None)):
+    token = token_from(authorization)
+    data, listed = await asyncio.gather(
+        wo("get-blog-by-id", {"blog_id": blog_id}, token),
+        wo("get-articles", {"limit": 50}, token),
+    )
+    b = data.get("data") or {}
+    # The single-article call strips HTML; the list call keeps images and links, so prefer its content.
+    full = next((x for x in listed.get("articles") or [] if isinstance(x, dict) and str(x.get("id")) == blog_id), None)
+    if not b and not full:
+        raise HTTPException(404, "Artikel tidak ditemukan")
+    out = norm_blog(full or b)
+    out["blocks"] = blog_blocks((full or b).get("content") or "")
+    out["tags"] = [t for t in ((full or b).get("tags_array") or []) if isinstance(t, str)]
+    return out
+
+
+@api_router.get("/blogs/{blog_id}/comments")
+async def blog_comments(blog_id: str, authorization: Optional[str] = Header(None)):
+    data = await wo("blogs", {"type": "get_comments", "blog_id": blog_id, "limit": 50}, token_from(authorization))
+    return {"comments": [norm_comment(c) for c in data.get("data") or [] if isinstance(c, dict)]}
+
+
+class BlogCommentIn(BaseModel):
+    text: str
+
+
+@api_router.post("/blogs/{blog_id}/comments")
+async def add_blog_comment(blog_id: str, body: BlogCommentIn, authorization: Optional[str] = Header(None)):
+    if not body.text.strip():
+        raise HTTPException(400, "Tulis komentar")
+    data = await wo("blogs", {"type": "add_comment", "blog_id": blog_id, "text": body.text.strip()}, token_from(authorization))
+    c = data.get("data")
+    return norm_comment(c) if isinstance(c, dict) else {"ok": True}
 
 
 @api_router.get("/users/{user_id}/posts")
@@ -367,14 +565,15 @@ async def user_posts(user_id: str, after_post_id: Optional[str] = None, limit: i
 
 
 @api_router.get("/reels")
-async def reels(after_post_id: Optional[str] = None, authorization: Optional[str] = Header(None)):
+async def reels(after_post_id: Optional[str] = None, x_user_id: Optional[str] = Header(None), authorization: Optional[str] = Header(None)):
     token = token_from(authorization)
-    data = await wo("posts", {"type": "get_random_videos", "limit": 10, "after_post_id": after_post_id}, token)
+    data, hidden = await asyncio.gather(
+        wo("posts", {"type": "get_random_videos", "limit": 10, "after_post_id": after_post_id}, token), hidden_ids(x_user_id))
     raw = [p for p in data.get("data") or [] if isinstance(p, dict)]
     items = [norm_post(p) for p in raw]
     last_id = str(raw[-1].get("post_id") or raw[-1].get("id")) if raw else None
     # Only natively playable files; YouTube/Vimeo embeds are skipped.
-    return {"reels": [r for r in items if r["video"]], "next": last_id if len(raw) >= 10 else None}
+    return {"reels": [r for r in items if r["video"] and r["id"] not in hidden], "next": last_id if len(raw) >= 10 else None}
 
 
 POPULAR_CACHE: dict = {}  # token -> (timestamp, reels); ranking refreshes every 2 minutes
@@ -1068,6 +1267,7 @@ async def share_post(post_id: str, body: ShareIn, x_user_id: Optional[str] = Hea
 
 
 app.include_router(api_router)
+app.include_router(moderation_router, prefix="/api")
 
 app.add_middleware(
     CORSMiddleware,

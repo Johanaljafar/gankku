@@ -1,0 +1,32 @@
+{
+  "summary": "Focused retest of the iteration 15 regression and the minor fixes, run against the live gankku.sbs site. Backend: 6 of 6 tests passed. Hashtags are fixed. Feed posts 36, 37 and 38 read '... | #ai automation for us businesses' or '#custom power bi dashboards on demand'. No feed text contains a gankku.sbs/hashtag or gankku.sbs/@ URL. Real links are still restored. TikTok keeps the full URL https://www.tiktok.com/@scout2015/video/6718335390845095173, and a YouTube watch link becomes 'https://youtu.be/dQw4w9WgXcQ'. In the UI (375x667), post-embed-70 shows a youtube.com/embed iframe (211px tall) and post-embed-71 shows the TikTok player/v1 iframe, which is now 440px tall. The feed body has no hashtag URLs. In code, reel-sensitive-reveal is height 44 (reels.tsx:134), and moderation.py keeps a TASKS set with add plus add_done_callback(discard). No flagged reel was present, so the 44px button could not be measured live. Smoke: feed renders, Reels -> Tulisan works, Blog shows 4 blog cards, and Polling lists polls including the new TEST poll. The TEST posts 70, 71 and 72 and the mention test posts were deleted by id. Minor finding: @mentions lose their '@' and show as 'gankku_tester'. This is because the WoWonder anchor text has no @. No deprecated Expo packages were found.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "post_text (GET /api/feed)", "issue": "An @mention is shown without the '@'. Text '@gankku_tester #testtag' comes back as 'gankku_tester #testtag', because the WoWonder mention anchor's inner text is just the username (Orginaltext still has the @). Optional: add the '@' for anchors inside span.user-popover, or use Orginaltext for mentions."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_gankku_iter16_hashtag_links.py",
+    "/app/backend/tests/helper_iter15_posts.py",
+    "/app/test_reports/pytest/pytest_iter16.xml"
+  ],
+  "action_items": [
+    "Optional: keep the '@' in front of mention text in post_text."
+  ],
+  "critical_code_review_comments": [
+    "post_text in HREF_RE: an anchor whose text is a URL or contains '...' is swapped for its href. Other anchors are kept and stripped by clean_text. This works for hashtags and mentions."
+  ],
+  "updated_files": ["/app/backend/tests/test_gankku_iter16_hashtag_links.py"],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "seed_data_creation": "Created the TEST posts 70 (YouTube), 71 (TikTok), 72 (poll) and 2 TEST mention posts, plus 1 TikTok and 1 YouTube post from pytest. All of them were deleted by id.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Live WoWonder site. Use helper_iter15_posts.py create/delete for the UI embed posts. pytest.ini uses xdist; run with -n 0 -s to see printed output."
+}

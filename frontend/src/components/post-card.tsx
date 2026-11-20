@@ -5,7 +5,7 @@ import { Image } from "expo-image";
 import { useVideoPlayer, VideoView } from "expo-video";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { Modal, Platform, Pressable, Share, Text, View } from "react-native";
 import Animated, { FadeIn, SlideInDown, useAnimatedStyle, useSharedValue, withSequence, withSpring, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -13,9 +13,13 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api, Post, REACTIONS } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import { Avatar } from "@/src/components/avatar";
+import { EmbedPlayer } from "@/src/components/embed-player";
+import { PollCard } from "@/src/components/poll-card";
+import { SensitiveCover, useSensitive } from "@/src/components/sensitive";
 import { useToast } from "@/src/components/toast";
 import { makeStyles, useTheme } from "@/src/theme";
 import { timeAgo } from "@/src/time";
+import { findEmbed } from "@/src/utils/embeds";
 
 const VERIFIED_BLUE = "#0095F6"; // verified badge, same in every theme
 const STORY_GRADIENT = ["#FF8A1F", "#F0284A", "#8E2BB8"] as const; // logo gradient, same in every theme
@@ -141,6 +145,33 @@ function PostCardBase({ post, detail = false }: { post: Post; detail?: boolean }
   const isMine = post.author.id === userId;
   const hasMedia = post.images.length > 0 || !!post.video_thumb || !!post.video;
   const longText = post.text.length > 120;
+  const embed = useMemo(() => (hasMedia ? null : findEmbed(post.text)), [hasMedia, post.text]);
+  const sensitive = useSensitive(hasMedia ? [...post.images, post.video_thumb || post.video] : []);
+  const [hidden, setHidden] = useState(false);
+
+  const hide = async (next: boolean) => {
+    setSheet(null);
+    setHidden(next);
+    try {
+      await api(`/posts/${post.id}/hide`, { method: next ? "POST" : "DELETE" });
+      if (next) toast("Postingan disembunyikan", "info");
+    } catch (e: any) {
+      setHidden(!next);
+      toast(e.message, "error");
+    }
+  };
+
+  if (hidden) {
+    return (
+      <View style={styles.hiddenRow} testID={`post-hidden-${post.id}`}>
+        <Ionicons name="eye-off-outline" size={20} color={colors.muted} />
+        <Text style={styles.hiddenText}>Postingan disembunyikan. Anda tidak akan melihatnya lagi.</Text>
+        <Pressable testID={`post-unhide-${post.id}`} onPress={() => hide(false)} hitSlop={8} style={styles.undo}>
+          <Text style={styles.undoText}>Urungkan</Text>
+        </Pressable>
+      </View>
+    );
+  }
 
   return (
     <View style={styles.card} testID={`post-card-${post.id}`}>
@@ -159,6 +190,7 @@ function PostCardBase({ post, detail = false }: { post: Post; detail?: boolean }
         </Pressable>
       </View>
 
+      <SensitiveCover sensitive={sensitive} thumb={post.images[0] || post.video_thumb} testID={`post-sensitive-${post.id}`}>
       {post.video && detail ? (
         <DetailVideo uri={post.video} />
       ) : post.video && !post.images.length ? (
@@ -199,6 +231,8 @@ function PostCardBase({ post, detail = false }: { post: Post; detail?: boolean }
           </Animated.View>
         </Pressable>
       ) : null}
+      </SensitiveCover>
+      {embed && <EmbedPlayer embed={embed} maxHeight={detail ? 640 : 440} testID={`post-embed-${post.id}`} />}
 
       <View style={styles.actions}>
         <Pressable
@@ -248,6 +282,7 @@ function PostCardBase({ post, detail = false }: { post: Post; detail?: boolean }
             {longText && !expanded && <Text style={styles.muted}>selengkapnya</Text>}
           </Pressable>
         ) : null}
+        {post.poll && <View style={styles.pollWrap}><PollCard poll={post.poll} postId={post.id} /></View>}
         {post.comments_count > 0 && !detail && (
           <Pressable onPress={openPost} testID={`post-view-comments-${post.id}`}>
             <Text style={styles.muted}>Lihat semua {post.comments_count} komentar</Text>
@@ -294,6 +329,7 @@ function PostCardBase({ post, detail = false }: { post: Post; detail?: boolean }
                 <SheetRow icon={saved ? "bookmark" : "bookmark-outline"} label={saved ? "Hapus dari koleksi" : "Simpan"} onPress={() => { setSheet(null); toggleSave(); }} testID="menu-save-option" />
                 <SheetRow icon="link-outline" label="Bagikan tautan" onPress={shareLink} testID="menu-link-option" />
                 {!detail && <SheetRow icon="open-outline" label="Buka post" onPress={() => { setSheet(null); openPost(); }} testID="menu-open-option" />}
+                {!isMine && <SheetRow icon="eye-off-outline" label="Sembunyikan postingan" onPress={() => hide(true)} testID="menu-hide-option" />}
                 {isMine && <SheetRow icon="trash-outline" label="Hapus post" onPress={() => setSheet("confirm")} testID="menu-delete-option" danger />}
               </>
             )}
@@ -357,4 +393,9 @@ const useStyles = makeStyles((c) => ({
   confirmText: { fontSize: 14, color: c.muted, textAlign: "center", marginBottom: 8 },
   sheetRow: { flexDirection: "row", alignItems: "center", gap: 14, minHeight: 52 },
   sheetText: { fontSize: 15, color: c.onSurface },
+  pollWrap: { marginHorizontal: -14, marginTop: 4 },
+  hiddenRow: { flexDirection: "row", alignItems: "center", gap: 10, padding: 16, backgroundColor: c.surfaceSecondary, marginVertical: 4 },
+  hiddenText: { flex: 1, fontSize: 13, color: c.muted },
+  undo: { minHeight: 44, justifyContent: "center" },
+  undoText: { fontSize: 14, fontWeight: "700", color: c.brandPrimary },
 }));
