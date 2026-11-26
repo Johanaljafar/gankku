@@ -23,6 +23,7 @@ from pydantic import BaseModel
 from starlette.middleware.cors import CORSMiddleware
 
 from moderation import db as mod_db, router as moderation_router
+import push
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -192,6 +193,7 @@ def norm_post(p: dict) -> dict:
         "video": pf if re.search(r"\.(mp4|mov|webm|m4v)(\?|$)", pf, re.I) else "",
         "video_thumb": p.get("postFileThumb") or "",
         "poll": norm_poll(p.get("options"), p.get("voted_id")),
+        "blog_id": str(p.get("blog_id") or "") if str(p.get("blog_id") or "0") != "0" else "",
     }
 
 
@@ -301,6 +303,7 @@ async def login(body: LoginIn):
     data = await checked_auth(body.username, body.password)
     if not data.get("access_token"):
         raise HTTPException(400, data.get("message") or "Akun memerlukan verifikasi")
+    await push.remember_session(data["access_token"], str(data.get("user_id")))
     return {"access_token": data["access_token"], "user_id": str(data.get("user_id"))}
 
 
@@ -365,12 +368,32 @@ async def register(body: RegisterIn):
     if not data.get("access_token"):
         return {"access_token": None, "user_id": str(data.get("user_id") or ""),
                 "message": data.get("message") or "Silakan cek email untuk aktivasi akun"}
+    await push.remember_session(data["access_token"], str(data.get("user_id")))
     return {"access_token": data["access_token"], "user_id": str(data.get("user_id"))}
+
+
+class ForgotIn(BaseModel):
+    email: str
+
+
+@api_router.post("/auth/forgot-password")
+async def forgot_password(body: ForgotIn):
+    email = body.email.strip()
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+        raise HTTPException(400, "Masukkan email yang valid")
+    try:
+        await wo("send-reset-password-email", {"email": email})
+    except HTTPException as exc:
+        # Same answer whether or not the email is registered, so accounts can't be discovered here.
+        if exc.status_code >= 500:
+            raise
+    return {"ok": True}
 
 
 @api_router.post("/auth/logout")
 async def logout(authorization: Optional[str] = Header(None)):
     token = token_from(authorization)
+    await push.forget_session(token)
     try:
         await wo("delete-access-token", {}, token)
     except HTTPException:
@@ -386,7 +409,8 @@ async def feed(after_post_id: Optional[str] = None, limit: int = Query(15, ge=1,
         wo("posts", {"type": "get_news_feed", "limit": limit, "after_post_id": after_post_id}, token), hidden_ids(x_user_id))
     raw = [p for p in data.get("data") or [] if isinstance(p, dict)]
     # Pagination cursor comes from the raw page so hiding posts never stalls "load more".
-    return {"posts": [p for p in map(norm_post, raw) if p["id"] not in hidden],
+    # Blog articles live in Tulisan, not on the home feed.
+    return {"posts": [p for p in map(norm_post, raw) if p["id"] not in hidden and not p["blog_id"]],
             "next": str(raw[-1].get("post_id") or raw[-1].get("id")) if raw else None}
 
 
@@ -516,6 +540,83 @@ async def blogs(offset: int = 0, authorization: Optional[str] = Header(None)):
     data = await wo("get-articles", {"limit": 20, "offset": offset or None}, token)  # offset = last article id seen
     raw = [b for b in data.get("articles") or [] if isinstance(b, dict)]
     return {"blogs": [norm_blog(b) for b in raw], "next": str(raw[-1].get("id")) if len(raw) >= 20 else None}
+
+
+_blog_categories: list[dict] = []
+
+
+async def site_page(path: str, token: str) -> str:
+    """The website accepts the API session as its login cookie."""
+    async with httpx.AsyncClient(cookies={"user_id": token}, timeout=30, follow_redirects=True) as site:
+        r = await site.get(f"{WOWONDER_URL}/{path}")
+    r.raise_for_status()
+    return r.text
+
+
+@api_router.get("/blogs/categories")
+async def blog_categories(authorization: Optional[str] = Header(None)):
+    token = token_from(authorization)
+    if not _blog_categories:
+        page = await site_page("create-blog", token)
+        sel = re.search(r'<select[^>]*name="blog_category".*?</select>', page, re.S)
+        for v, label in re.findall(r'<option value="(\d+)">([^<]+)</option>', sel.group(0) if sel else ""):
+            if v != "0":
+                _blog_categories.append({"id": v, "name": html.unescape(label.strip())})
+    return {"categories": _blog_categories}
+
+
+@api_router.post("/blogs")
+async def create_blog(title: str = Form(...), description: str = Form(...), content: str = Form(...),
+                      category: str = Form(...), tags: str = Form(""), thumbnail: UploadFile = File(...),
+                      authorization: Optional[str] = Header(None)):
+    token = token_from(authorization)
+    title, description, content = title.strip(), description.strip(), content.strip()
+    if len(title) < 10:
+        raise HTTPException(400, "Judul minimal 10 karakter")
+    if len(description) < 33:
+        raise HTTPException(400, "Ringkasan minimal 33 karakter")
+    if len(content) < 30:
+        raise HTTPException(400, "Isi artikel minimal 30 karakter")
+    if not category.isdigit() or category == "0":
+        raise HTTPException(400, "Pilih kategori")
+    ctype = thumbnail.content_type or "image/jpeg"
+    if ctype not in ("image/jpeg", "image/jpg", "image/png", "image/webp"):
+        raise HTTPException(400, "Sampul harus JPG, PNG, atau WEBP")
+    img = await thumbnail.read()
+    if len(img) > 8 * 1024 * 1024:
+        raise HTTPException(413, "Sampul maksimal 8 MB")
+    # The form hash is tied to the PHP session, so the page load and the submit share one cookie jar.
+    site = httpx.AsyncClient(cookies={"user_id": token}, timeout=60, follow_redirects=True)
+    try:
+        page = (await site.get(f"{WOWONDER_URL}/create-blog")).text
+        hm = re.search(r'name="hash_id" value="([^"]+)"', page)
+        if not hm or 'id="insert-blog"' not in page:
+            raise HTTPException(401, "Silakan masuk lagi")
+        return await _submit_blog(site, hm.group(1), title, description, content, category, tags, thumbnail.filename, img, ctype)
+    finally:
+        await site.aclose()
+
+
+async def _submit_blog(site: httpx.AsyncClient, hash_id: str, title: str, description: str, content: str,
+                       category: str, tags: str, filename: Optional[str], img: bytes, ctype: str) -> dict:
+    # Plain text from the app becomes simple paragraphs on the website (links stay as text and auto-embed in the app).
+    body_html = "".join(f"<p>{html.escape(par).replace(chr(10), '<br>')}</p>" for par in re.split(r"\n\s*\n", content) if par.strip())
+    r = await site.post(f"{WOWONDER_URL}/requests.php", params={"f": "insert-blog", "hash": hash_id},
+                        headers={"X-Requested-With": "XMLHttpRequest", "Referer": f"{WOWONDER_URL}/create-blog"},
+                        data={"blog_title": title, "blog_description": description, "blog_content": body_html,
+                              "blog_category": category, "blog_tags": ",".join(t.strip() for t in tags.split(",") if t.strip()),
+                              "hash_id": hash_id},
+                        files=[("thumbnail", (filename or "cover.jpg", img, ctype))])
+    try:
+        out = r.json()
+    except ValueError:
+        raise HTTPException(502, "Situs gankku.sbs tidak merespons dengan benar")
+    if str(out.get("status")) == "300":
+        return {"pending": True, "id": ""}
+    if str(out.get("status")) != "200":
+        raise HTTPException(400, translate(clean_text(re.sub(r"<[^>]+>", "", str(out.get("message") or "")))) or "Gagal menerbitkan artikel")
+    m = re.search(r"/read-blog/(\d+)", str(out.get("url") or ""))
+    return {"pending": False, "id": m.group(1) if m else "", "url": out.get("url") or ""}
 
 
 @api_router.get("/blogs/{blog_id}")
@@ -855,7 +956,8 @@ async def stories(authorization: Optional[str] = Header(None)):
     for u in data.get("stories") or []:
         if not isinstance(u, dict):
             continue
-        items = [norm_story(st) for st in u.get("stories") or [] if isinstance(st, dict)]
+        cutoff = time.time() - 86400  # stories live 24 hours
+        items = [s for s in (norm_story(st) for st in u.get("stories") or [] if isinstance(st, dict)) if s["time"] >= cutoff]
         if items:
             out.append({"user": norm_user(u), "stories": items})
     return {"stories": out}
@@ -1268,6 +1370,12 @@ async def share_post(post_id: str, body: ShareIn, x_user_id: Optional[str] = Hea
 
 app.include_router(api_router)
 app.include_router(moderation_router, prefix="/api")
+app.include_router(push.router, prefix="/api")
+
+
+@app.on_event("startup")
+async def start_push_poller():
+    app.state.push_task = asyncio.create_task(push.poll_forever(wo, norm_notification))
 
 app.add_middleware(
     CORSMiddleware,

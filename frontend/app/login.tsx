@@ -42,6 +42,9 @@ export default function Login() {
       <Field label="Username atau email" testID="login-username-input" value={username} onChangeText={setUsername} placeholder="username" />
       <Field label="Password" testID="login-password-input" value={password} onChangeText={setPassword} placeholder="••••••••" secure onSubmitEditing={submit} />
       {error ? <Text style={styles.error} testID="login-error">{error}</Text> : null}
+      <Link href="/forgot-password" testID="forgot-password-link" style={{ alignSelf: "flex-end", paddingVertical: 14 }}>
+        <Text style={styles.link}>Lupa password?</Text>
+      </Link>
       <PrimaryButton title="Masuk" onPress={submit} loading={loading} testID="login-submit-button" />
       <View style={styles.footer}>
         <Text style={styles.footerText}>Belum punya akun?</Text>

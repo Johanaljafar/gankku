@@ -27,6 +27,12 @@ export function WritingsView({ topInset, bottomInset }: { topInset: number; bott
           </Pressable>
         ))}
         <View style={{ flex: 1 }} />
+        {section === "blog" && (
+          <Pressable testID="writings-create-blog" onPress={() => router.push("/blog-create")} style={styles.create}>
+            <Ionicons name="create-outline" size={18} color={colors.onBrandPrimary} />
+            <Text style={styles.createText}>Tulis blog</Text>
+          </Pressable>
+        )}
         {section === "poll" && (
           <Pressable testID="writings-create-poll" onPress={() => router.push("/poll-create")} style={styles.create}>
             <Ionicons name="add" size={18} color={colors.onBrandPrimary} />

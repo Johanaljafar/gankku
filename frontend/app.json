@@ -63,6 +63,13 @@
         {
           "microphonePermission": "Rekam pesan suara untuk teman Anda"
         }
+      ],
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/images/icon.png",
+          "color": "#ffffff"
+        }
       ]
     ],
     "experiments": {

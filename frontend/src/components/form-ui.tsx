@@ -6,13 +6,13 @@ import { ActivityIndicator, Pressable, Text, TextInput, TextInputProps, View } f
 import { LocalFile } from "@/src/utils/upload";
 import { makeStyles, useTheme } from "@/src/theme";
 
-export function Field({ label, multiline, style, ...rest }: TextInputProps & { label: string }) {
+export function Field({ label, multiline, style, inputStyle, ...rest }: TextInputProps & { label: string; inputStyle?: TextInputProps["style"] }) {
   const styles = useStyles();
   const { colors } = useTheme();
   return (
     <View style={style as any}>
       <Text style={styles.label}>{label}</Text>
-      <TextInput placeholderTextColor={colors.muted} multiline={multiline} style={[styles.input, multiline && styles.multi]} {...rest} />
+      <TextInput placeholderTextColor={colors.muted} multiline={multiline} style={[styles.input, multiline && styles.multi, inputStyle]} {...rest} />
     </View>
   );
 }

@@ -63,3 +63,9 @@
 - YouTube/TikTok/Instagram/Facebook links auto-play muted (WebView on native, iframe on web) in blog articles and text posts.
 - Post menu "Sembunyikan postingan" (Mongo hidden_posts per user + WoWonder hide_post), filtered from feed/reels/polls.
 - AI sensitive blur: /api/moderation/check (Gemini 3 Flash vision, Emergent LLM key, cached in Mongo media_moderation); feed images & reels blurred with "Tetap lihat".
+
+## Iteration 17 — Stories 24h, forgot password, blogs off feed, write blog, push notifications
+- /api/stories keeps only stories < 24h old. Feed hides blog-share posts (blog_id).
+- /forgot-password screen → /api/auth/forgot-password (WoWonder send-reset-password-email; same reply whether email exists).
+- Tulis blog (/blog-create): cover, title (>=10), summary (>=33), category chips (/api/blogs/categories scraped from website), content (paragraphs, social links auto-embed), tags → /api/blogs posts to website requests.php?f=insert-blog using the API session as `user_id` cookie + form hash. Deleting blogs via site not possible (delete-my-blog returns []) — test blog id 9 remains.
+- Push (Emergent managed): backend push.py (/api/register-push verified via token→user mapping saved at login in Mongo `sessions`; poller every 60s over Mongo push_users sends new WoWonder notifications + unread message count). Frontend PushManager in _layout. Needs google-services.json from user + build. EMERGENT_PUSH_KEY=placeholder in preview.

@@ -1,0 +1,54 @@
+{
+  "summary": "Tested iter17 features on LIVE gankku.sbs proxy. Backend: 21/21 pytest pass (feed excludes blog shares, stories 24h filter, forgot-password 200/400/422, blog categories + all POST /api/blogs validation errors without creating real blogs, register-push 401 no-token/unknown-token/mismatched user, 400 bad platform, 500 'EMERGENT_PUSH_KEY missing or invalid' for correct owner (expected in preview), logout removes session mapping -> 401). Raw WoWonder feed contains blog shares 100,84,83,82,79,38,37,36 and /api/feed returns none of them. Site currently has no stories; created a TEST story (id 13) -> appeared in /api/stories with fresh timestamp -> deleted. Frontend (390x844): forgot-password-link -> /forgot-password, empty/invalid email -> forgot-error, nonexistent email -> 'Cek email Anda' -> forgot-back-login -> login; direct /forgot-password reachable while logged out. Login -> home feed (no blog posts), Reels -> Tulisan -> Blog list (9 cards) + 'Tulis blog' (hidden on Polling tab, poll list loads) -> /blog-create with 18 categories; all 5 validation toasts appear in order and NO POST /blogs was sent. No page errors. One HIGH-priority logic issue found in code review: register-push 401 force-logs-out already-logged-in users on native.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "push.py _client / PUSH_KEY", "issue": "EMERGENT_PUSH_KEY uses default 'placeholder' (os.environ.get with default) instead of failing fast; raw WoWonder tokens are stored in Mongo push_users (needed for polling but is sensitive)."},
+      {"endpoint": "push.poll_forever", "issue": "Polls every registered user sequentially every 60s against the live site; with many users one loop iteration can exceed 60s and adds load on gankku.sbs. Runs once per uvicorn worker (duplicate 'Pesan baru' pushes if >1 worker since that push has no idempotency key)."},
+      {"endpoint": "GET /api/feed", "issue": "If an entire raw page is blog shares, posts=[] while next is non-null; verify the home FlatList still loads the next page (onEndReached may not fire on an unchanged list)."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Field (form-ui.tsx) used by blog-create content", "issue": "style={styles.big} (minHeight 220) is applied to the wrapper View, not the TextInput, so 'Isi artikel' input stays ~110px tall with an empty ~100px gap below it. Pass a separate inputStyle to the TextInput. Reference: /app/frontend/src/components/form-ui.tsx:13-15, /app/frontend/app/blog-create.tsx:77", "testID": "blog-content-input", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [
+      {"flow": "PushManager register on app open (native)", "issue": "Users who logged in BEFORE this release have no db.sessions mapping, so /api/register-push returns 401; api() treats any 401 with current token as unauthorized and calls clear() -> user is silently force-logged-out on first open after update (and any time the mapping is missing / Mongo changes). The .catch in PushManager cannot prevent it because onUnauthorized fires inside api(). Use a non-401 status (e.g. 403/409) for 'session not known', or skip onUnauthorized for /register-push, or verify the token via WoWonder and remember it lazily. Reference: /app/backend/push.py:83-84, /app/frontend/src/api.ts:43, /app/frontend/src/components/push-manager.tsx:31", "affected_testIDs": []},
+      {"flow": "Forgot password -> Kembali ke Masuk", "issue": "router.replace('/login') from forgot screen (pushed on top of login) leaves two login screens in the stack (duplicate hidden login-submit-button found in DOM). Use router.back()/dismissTo('/login'). Reference: /app/frontend/app/forgot-password.tsx:33", "affected_testIDs": ["forgot-back-login"]}
+    ],
+    "design_issues": [
+      {"screen": "Login", "issues": ["'Lupa password?' link touch target is 111x36 (<44px height). Reference: /app/frontend/app/login.tsx:45"]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_gankku_iter17_push_stories_forgot_blog.py",
+    "/app/backend/tests/helper_iter17_raw_stories.py",
+    "/app/backend/tests/helper_iter17_story_window.py",
+    "/app/test_reports/pytest/pytest_iter17.xml"
+  ],
+  "action_items": [
+    "HIGH: Prevent forced logout of existing users from /api/register-push 401 (return 403/409 for unknown session or exempt this call from onUnauthorized; ideally lazily verify+remember the token so existing users get pushes without re-login)",
+    "MEDIUM: Apply minHeight to the TextInput (not wrapper) for blog-content-input",
+    "LOW: forgot-back-login should router.back()/dismissTo instead of replace to avoid duplicate login screen",
+    "LOW: Raise 'Lupa password?' link height to >=44px",
+    "LOW: Make EMERGENT_PUSH_KEY fail-fast/no default; add idempotency key to 'Pesan baru' push; consider concurrency/timeboxing in poll loop"
+  ],
+  "critical_code_review_comments": [
+    "stories(): cutoff computed inside loop (harmless); filter relies on WoWonder 'posted' unix ts - verified correct with a freshly created story.",
+    "feed(): blog filter only on home feed; /users/{id}/posts and search timelines still show blog shares (likely fine, not requested).",
+    "forgot_password(): all 4xx from site are masked as success (good for enumeration, but also masks site rate-limits).",
+    "expo-notifications/expo-device used; no deprecated expo-av/barcode-scanner/background-fetch. PushManager guarded by Platform.OS !== 'web' - no web crash observed."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_gankku_iter17_push_stories_forgot_blog.py",
+    "/app/backend/tests/helper_iter17_raw_stories.py",
+    "/app/backend/tests/helper_iter17_story_window.py"
+  ],
+  "success_rate": {"backend": "100% (21/21)", "frontend": "100% of tested flows (forgot password, feed, Tulisan, blog-create validation); 1 HIGH logic issue + 1 UI bug from review"},
+  "seed_data_creation": "Created TEST story id 13 (deleted). No blogs created. Forgot-password used nonexistent example.org emails only. 4 successful logins, 0 failed logins.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run pytest with -n 0 (xdist parallel breaks: TestZPush logout kills the shared token). Base URL env var is EXPO_PUBLIC_BACKEND_URL. Blog id 9 'TEST Artikel Uji Coba Aplikasi' by gankku_tester exists on live site (created by main agent, not deletable). Server clock is ~Nov 2026. Blog submit must never be clicked with all fields valid.",
+  "rca_of_issue": "Forced logout: push.session_user() only knows tokens seen at /auth/login|register after this deploy; stored tokens from earlier sessions -> owner None -> HTTP 401 -> frontend api.ts:43 onUnauthorized() -> auth.clear()."
+}

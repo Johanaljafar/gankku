@@ -7,6 +7,7 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 import { AuthProvider } from "@/src/auth";
 import { AuthGate } from "@/src/components/auth-gate";
 import { ErrorBoundary } from "@/src/components/error-boundary";
+import { PushManager } from "@/src/components/push-manager";
 import { ToastProvider } from "@/src/components/toast";
 import { queryClient } from "@/src/query-client";
 
@@ -27,6 +28,7 @@ export default function RootLayout() {
               <ToastProvider>
                 <StatusBar style="dark" />
                 <AuthGate />
+                <PushManager />
               </ToastProvider>
             </AuthProvider>
           </KeyboardProvider>

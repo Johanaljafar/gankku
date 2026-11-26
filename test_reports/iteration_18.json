@@ -1,0 +1,42 @@
+{
+  "summary": "Focused retest of iteration 17 issues on the LIVE gankku.sbs proxy. Backend: 9/9 new tests pass (register-push: no auth 403, random token 403, mismatched user 403, bad platform 400, correct owner reaches relay with 500 'EMERGENT_PUSH_KEY missing or invalid' (expected, placeholder key); after deleting the Mongo sessions doc (_id=sha256(token)), mismatched user stays 403 and is not saved, while the correct user_id is re-verified via notifications recipient_id, reaches the relay (500), and the sessions mapping is saved again; after logout the mapping is gone and register-push returns 403, not 401). Regression: 15/15 iter17 tests pass (feed has no blog shares, stories 24h, forgot-password 200/400/422, blog categories + all POST /api/blogs validation errors, blogs/polls lists). Frontend (390x844): 'Lupa password?' link is 111x44; forgot flow works (empty-email error, 'Cek email Anda', 'Kembali ke Masuk' goes back to /login with only ONE login-submit-button in the DOM); login goes to the home feed; /blog-create shows 18 categories, 'Isi artikel' input is 220px tall (description 110px); all 5 validation toasts appear in order after a real cover is picked, and NO POST /api/blogs was sent. No page errors. No deprecated Expo packages detected.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/register-push (re-verify path)", "issue": "Every request with an unknown token (including random/bogus tokens) makes an outbound get-general-data call to the live site, with no rate limit or negative cache, so it can be abused to send load to gankku.sbs. Only HTTPException is caught: an httpx timeout or network error from _wo returns 500 instead of 403. Users with zero notifications can never be re-verified (silent 403, no logout). Reference: /app/backend/push.py:83-92"},
+      {"endpoint": "push.py PUSH_KEY", "issue": "Carried over: EMERGENT_PUSH_KEY still defaults to 'placeholder' and raw tokens are stored in push_users."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {"flow": "Forgot password -> 'Masuk' footer link", "issue": "forgot-login-link still uses <Link href='/login' replace>. When the forgot screen was pushed on top of login, this replaces it with a second login screen (the same duplicate-stack issue just fixed for forgot-back-login). Use router.back() when canGoBack. Reference: /app/frontend/app/forgot-password.tsx:45", "affected_testIDs": ["forgot-login-link"]}
+    ],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_gankku_iter18_push_reverify.py",
+    "/app/backend/tests/test_gankku_iter17_push_stories_forgot_blog.py",
+    "/app/test_reports/pytest/pytest_iter18.xml",
+    "/app/test_reports/pytest/pytest_iter18_regression.xml"
+  ],
+  "action_items": [
+    "LOW: forgot-login-link should use router.back() when possible, the same as forgot-back-login",
+    "LOW: In the register-push re-verify path, catch any Exception from _wo (not only HTTPException) and consider a short negative cache or rate limit for unknown tokens",
+    "LOW (carried over): Make EMERGENT_PUSH_KEY fail fast with no default"
+  ],
+  "critical_code_review_comments": [
+    "push.py:88 the ids == {body.user_id} check is sound: notifications recipient_id is always the token owner, so a mismatched user_id cannot be bound (verified by test).",
+    "push.py:146 'Pesan baru' now has idempotency key m-{uid}-{newest}-{msgs}, which is acceptable for de-duplication across workers.",
+    "api.ts:43 onUnauthorized fires only on 401; register-push now never returns 401, so the forced logout on app open is fixed.",
+    "The iter17 test file's TestZPush still expects 401, which is now outdated. It was deselected and replaced by the iter18 file."
+  ],
+  "updated_files": ["/app/backend/tests/test_gankku_iter18_push_reverify.py"],
+  "success_rate": {"backend": "100% (9/9 new + 15/15 regression)", "frontend": "100% of tested flows"},
+  "seed_data_creation": "None. No blogs created. Forgot-password used a nonexistent example.org email. 3 successful logins (iter18 pytest, which was logged out at the end; iter17 regression pytest; UI), 0 failed logins. Deleted only the tester's own sessions doc (by sha256 of the test token), which was re-created by re-verification and then removed by logout.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run pytest with -n 0. Base URL env var is EXPO_PUBLIC_BACKEND_URL. Run the iter17 file with -k 'not TestZPush' (outdated 401 expectations); use the iter18 file for push. The cover picker on web works via page.expect_file_chooser on blog-cover-picker. Never submit blog-create with all fields valid (stop before choosing a category).",
+  "rca_of_issue": "Iter17 HIGH forced logout is resolved: unknown or mismatched sessions now return 403, and stored pre-release tokens are re-verified via notifications and their mapping persisted."
+}

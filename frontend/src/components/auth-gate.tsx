@@ -5,7 +5,7 @@ import { ActivityIndicator, View } from "react-native";
 import { useAuth } from "@/src/auth";
 import { useTheme } from "@/src/theme";
 
-const PUBLIC = ["login", "register"];
+const PUBLIC = ["login", "register", "forgot-password"];
 
 /** Holds every screen until the saved session is read, then keeps signed-out users on login. */
 export function AuthGate() {
